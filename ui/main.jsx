@@ -1,7 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { FlowField, Wires, useReducedMotion, tap } from './Motion'
+import { Aurora, Lens } from './Aurora'
+import { Desk, FolderButton } from './Desk'
+import ContextView from './ContextView'
 import {
+  PanelsTopLeft,
   Network,
   Layers,
   BookOpen,
@@ -28,6 +32,8 @@ import {
   PlugZap,
   RotateCcw,
   Waves,
+  Moon,
+  Sun,
 } from 'lucide-react'
 import codex from '@lobehub/icons-static-svg/icons/codex-color.svg'
 import claude from '@lobehub/icons-static-svg/icons/claude-color.svg'
@@ -40,6 +46,7 @@ import './style.css'
 import './motion.css'
 import { Directory, McpGuide, CursorBindings } from './Directory'
 import './directory.css'
+import './glass.css'
 import cursor from '@lobehub/icons-static-svg/icons/cursor.svg'
 import opencode from '@lobehub/icons-static-svg/icons/opencode.svg'
 import gemini from '@lobehub/icons-static-svg/icons/gemini-color.svg'
@@ -80,6 +87,7 @@ const icons = {
 }
 const pages = [
   ['network', 'Agent 互联', Network],
+  ['desk', '协作台', PanelsTopLeft],
   ['memory', '共享记忆', Layers],
   ['health', '连接检查', PlugZap],
   ['help', '使用指南', BookOpen],
@@ -106,21 +114,33 @@ const status = (c, g) =>
     ? '已暂停'
     : c.contact?.evt === 'MCP'
       ? 'MCP 已调用'
-      : !c.native
-        ? g
-          ? '待验证 MCP'
-          : 'MCP 工具'
-        : c.contact && c.installed
-          ? '已收到回调'
-          : c.installed
-            ? '等待回调'
-            : g && (g.live || g.inject)
-              ? '需修复配置'
-              : g
-                ? '仅导入历史'
-                : c.detected
-                  ? '已检测到'
-                  : '未检测到'
+      : c.mode === 'rule' && c.installed
+        ? '规则就绪 · 需配置 MCP'
+        : c.mode === 'guided' && c.installed
+          ? '等待 MCP 检索'
+          : c.native && c.active && c.installed && c.delivered
+            ? '已返回上下文'
+            : !c.native
+              ? g
+                ? c.mode === 'manual'
+                  ? '待配置 MCP'
+                  : c.active
+                    ? '需检查配置'
+                    : '自动检索已关闭'
+                : c.method
+              : c.contact && c.installed
+                ? '已收到回调'
+                : c.installed
+                  ? '等待回调'
+                  : g && c.active
+                    ? '需修复配置'
+                    : g
+                      ? c.history && g.history
+                        ? '仅导入历史'
+                        : '自动接入已关闭'
+                      : c.detected
+                        ? '已检测到'
+                        : '未检测到'
 const blank = (data) => ({
   name: data.groups.length ? '互联组 ' + (data.groups.length + 1) : '默认互联组',
   members: data.clients
@@ -143,7 +163,9 @@ const titles = {
 function Logo({ id, size = 28 }) {
   if (id && !icons[id])
     return <Bot className="logo" aria-hidden="true" style={{ width: size, height: size }} />
-  return <img className="logo" alt="" width={size} height={size} src={icons[id] || '/mark.svg'} />
+  return (
+    <img className="logo" data-agent={id} alt="" width={size} height={size} src={icons[id] || '/mark.svg'} />
+  )
 }
 function Dialog({ title, children, close, foot }) {
   const ref = useRef()
@@ -172,6 +194,7 @@ function Dialog({ title, children, close, foot }) {
   )
 }
 function App() {
+  const deskSession = useRef(null)
   const reduced = useReducedMotion()
   const [data, put] = useState(),
     [page, setPage] = useState('network'),
@@ -280,12 +303,16 @@ function App() {
           api={api}
           Logo={Logo}
           add={async (p) => {
-            const item = await api('addClient', p)
+            const items = p.ids ? (await api('addClients', p)).items : [await api('addClient', p)]
             await refresh()
-            change({ members: [...draft.members, item.id] })
+            change({ members: [...draft.members, ...items.map((c) => c.id)] })
             close()
             go('network')
-            toast('已勾选 ' + item.name + '，保存互联组后生效')
+            toast(
+              '已勾选 ' +
+                (items.length === 1 ? items[0].name : items.length + ' 个成员') +
+                '，保存互联组后生效',
+            )
           }}
         />
       ),
@@ -305,73 +332,115 @@ function App() {
         toast('已移除 ' + c.name)
       },
     })
-  const autoClients = d.clients.filter((c) => c.native && draft.members.includes(c.id))
+  const picked = d.clients.filter((c) => draft.members.includes(c.id))
+  const autoClients = picked.filter((c) => c.history)
   const confirmSave = () =>
-    show({
-      title: active ? '保存互联设置' : '建立互联组',
-      body: (
-        <>
-          <p>
-            <b>{draft.members.map((a) => d.clients.find((c) => c.id === a)?.name || a).join('、')}</b> 将按「
-            {scopes[draft.scope]}」共享。{draft.scope === 'global' && '成员可跨项目读取记忆。'}
-          </p>
-          <p>
-            {autoClients.length > 0 &&
-              (draft.history ? '将导入可读取的历史提问和回复。' : '关闭历史导入会清除已导入的旧历史。')}
-            {draft.history && draft.members.includes('claude')
-              ? '包括可确定项目归属的 Claude 自动记忆文件。'
-              : ''}
-            {draft.scope === 'project' && '各项目分别建立本地索引，跨端只共享当前项目。'}
-            {autoClients.length > 0 && (draft.live || draft.inject)
-              ? '将更新下列客户端配置。部分客户端还需审核钩子。'
-              : ''}
-          </p>
-          {(draft.live || draft.inject) && autoClients.map((c) => <code key={c.id}>{c.path}</code>)}
-          {draft.members.length > autoClients.length && (
+    run(async () => {
+      const request = { ...draft, roots: draft.roots.map((s) => s.trim()).filter(Boolean) }
+      const plan = await api('plan', request)
+      show({
+        title: active ? '保存互联设置' : '建立互联组',
+        body: (
+          <>
             <p>
-              仅支持 MCP
-              的成员需在「连接检查」复制配置到客户端。它们只能主动读写记忆和留言，自动同步选项仅适用于支持的成员。
+              <b>{draft.members.map((a) => d.clients.find((c) => c.id === a)?.name || a).join('、')}</b>{' '}
+              将按「
+              {scopes[draft.scope]}」共享。{draft.scope === 'global' && '成员可跨项目读取记忆。'}
             </p>
-          )}
-          {draft.history && draft.members.includes('cursor') && (
-            <p>导入 Cursor 旧记录前，需在「连接检查」绑定历史目录。</p>
-          )}
-          {active && <p>移出成员会清除它在组内的索引。更换范围时，超出范围的记忆会被清除。</p>}
-          <p>
-            索引保存在本机。注入的内容可能随提问发送到接收方的模型服务。自动遮盖密钥无法保证过滤所有敏感信息。
-          </p>
-        </>
-      ),
-      confirm: '确认并保存',
-      ok: async () => {
-        const result = await api('save', {
-          ...draft,
-          roots: draft.roots.map((s) => s.trim()).filter(Boolean),
-        })
-        await refresh()
-        select(result.group)
-        if (result.warnings.length) fail(result.warnings.join(' '))
-        show({
-          title: '已保存互联设置',
-          body: (
-            <>
-              <p>在「连接检查」完成授权和配置，再重开客户端并开始新会话，检查是否收到回调。</p>
-              {draft.history && draft.members.includes('cursor') && (
-                <p>在 Cursor 一栏点击「绑定历史目录」，选择要导入的项目。</p>
-              )}
-              {d.clients
-                .filter((c) => draft.members.includes(c.id) && (!c.native || draft.live || draft.inject))
-                .map((c) => (
-                  <p key={c.id}>
-                    <b>{c.name}</b>　{c.notice}
-                  </p>
+            <p>
+              {autoClients.length > 0 &&
+                (draft.history ? '将导入可读取的历史提问和回复。' : '关闭历史导入会清除已导入的旧历史。')}
+              {draft.history && draft.members.includes('claude')
+                ? '包括可确定项目归属的 Claude 自动记忆文件。'
+                : ''}
+              {draft.scope === 'project' && '各项目分别建立本地索引，跨端只共享当前项目。'}
+              {plan.paths.length ? '将自动配置下列文件。已有配置会先备份，首次使用可能需在客户端授权。' : ''}
+            </p>
+            {plan.paths.length > 0 && (
+              <div className="fileList">
+                {plan.paths.map((p) => (
+                  <code key={p}>{p}</code>
                 ))}
-            </>
-          ),
-          confirm: '去检查连接',
-          ok: () => go('health'),
-        })
-      },
+              </div>
+            )}
+            {plan.detach.length > 0 && (
+              <p>
+                将移除旧接入项
+                {plan.detach.map((p) => (
+                  <code key={p}>{p}</code>
+                ))}
+              </p>
+            )}
+            {picked.some((c) => c.usesRoots) && draft.scope === 'custom' && (
+              <p>项目钩子可能包含本机路径，请勿提交到代码仓库。</p>
+            )}
+            {picked.some((c) => c.mode === 'guided') && draft.inject && (
+              <p>Zed 和 goose 将注册 MCP 服务，并添加首轮检索提示。实际调用由模型决定。</p>
+            )}
+            {picked.some((c) => c.mode === 'rule') && draft.inject && (
+              <p>JetBrains 只会创建项目规则，首次仍需在 IDE 中添加 MCP。</p>
+            )}
+            {picked.some((c) => c.mode === 'manual') && <p>自定义客户端仍需在「连接检查」复制 MCP 配置。</p>}
+            {picked.some((c) => c.mode === 'hook') && (
+              <p>新接入的工具从启用后开始共享，不会导入旧聊天。部分工具只支持同步提问。</p>
+            )}
+            {draft.history && draft.members.includes('cursor') && (
+              <p>导入 Cursor 旧记录前，需在「连接检查」绑定历史目录。</p>
+            )}
+            {active && <p>移出成员会清除它在组内的索引。更换范围时，超出范围的记忆会被清除。</p>}
+            <p>
+              索引保存在本机。注入的内容可能随提问发送到接收方的模型服务。自动遮盖密钥无法保证过滤所有敏感信息。
+            </p>
+          </>
+        ),
+        confirm: '确认并保存',
+        ok: async () => {
+          const result = await api('save', request)
+          await refresh()
+          select(result.group)
+          if (result.warnings.length) fail(result.warnings.join(' '))
+          show({
+            title: '已保存互联设置',
+            secondary:
+              !request.paused && request.members.some((id) => id === 'codex' || id === 'claude')
+                ? {
+                    label: '去协作台',
+                    action: () => {
+                      const target = request.members.includes('codex') ? 'codex' : 'claude'
+                      const old = deskSession.current
+                      if (!old?.question)
+                        deskSession.current = {
+                          agent: target,
+                          cwd: result.group.roots.length === 1 ? result.group.roots[0] : '',
+                          memory: true,
+                          question: '',
+                          replyTo: '',
+                        }
+                      close()
+                      go('desk')
+                    },
+                  }
+                : null,
+            body: (
+              <>
+                <p>在同一项目新建会话，按客户端提示完成首次授权。可在「连接检查」查看最近一次回调。</p>
+                {draft.history && draft.members.includes('cursor') && (
+                  <p>在 Cursor 一栏点击「绑定历史目录」，选择要导入的项目。</p>
+                )}
+                {d.clients
+                  .filter((c) => draft.members.includes(c.id) && (!c.native || draft.live || draft.inject))
+                  .map((c) => (
+                    <p key={c.id}>
+                      <b>{c.name}</b>　{c.notice}
+                    </p>
+                  ))}
+              </>
+            ),
+            confirm: '去检查连接',
+            ok: () => go('health'),
+          })
+        },
+      })
     })
   const remove = () =>
     show({
@@ -412,10 +481,13 @@ function App() {
   const other = { d, run, show, go, refresh, toast, query, search, filter, filterSet, busy, removeClient }
   return (
     <div
-      className={'app ' + (nav ? 'mobileOpen ' : '') + (motion ? '' : 'motionOff')}
+      className={
+        'app ' + (d.dark ? 'night ' : 'day ') + (nav ? 'mobileOpen ' : '') + (motion ? '' : 'motionOff')
+      }
       onPointerDownCapture={tap}
       onKeyDownCapture={tap}
     >
+      <Aurora dark={d.dark} running={motion} />
       <div className="brand">
         <Logo size={34} />
         CoAgent
@@ -440,6 +512,20 @@ function App() {
           搜索记忆<kbd>Ctrl K</kbd>
         </button>
         <div className="utilities">
+          <button
+            className="icon themeControl"
+            title={d.dark ? '切换到浅色' : '切换到深色'}
+            aria-label={d.dark ? '切换到浅色' : '切换到深色'}
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await api('theme', { dark: !d.dark })
+                await refresh()
+              })
+            }
+          >
+            {d.dark ? <Sun /> : <Moon />}
+          </button>
           <button
             className="icon motionControl"
             disabled={reduced || busy}
@@ -466,10 +552,11 @@ function App() {
       <aside>
         <FlowField rail running={motion} />
         <nav>
-          {pages.slice(0, 3).map(([id, label, I]) => (
+          {pages.slice(0, -1).map(([id, label, I]) => (
             <button className={page === id ? 'here' : ''} key={id} onClick={() => go(id)}>
               <I />
               {label}
+              {id === 'desk' && d.running && <span className="navActivity" title="任务运行中" />}
             </button>
           ))}
         </nav>
@@ -507,7 +594,7 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.2.0</small>
+            <small>v0.3.0</small>
           </div>
         </div>
       </aside>
@@ -522,6 +609,7 @@ function App() {
             </div>
           )}
           {page === 'network' && <Builder {...editor} />}
+          {page === 'desk' && <Desk {...other} api={api} Logo={Logo} session={deskSession} />}
           {page === 'memory' && <Memory {...other} />}
           {page === 'health' && <Health {...other} />}
           {page === 'help' && <Help {...other} />}
@@ -540,7 +628,11 @@ function App() {
           foot={
             modal.ok && (
               <>
-                <button onClick={close}>取消</button>
+                {modal.secondary ? (
+                  <button onClick={modal.secondary.action}>{modal.secondary.label}</button>
+                ) : (
+                  <button onClick={close}>取消</button>
+                )}
                 <button
                   disabled={busy}
                   className={modal.danger ? 'danger' : 'primary'}
@@ -601,8 +693,14 @@ function Builder({
   const toggle = (a) =>
     change({ members: chosen(a) ? draft.members.filter((x) => x !== a) : [...draft.members, a] })
   const count = draft.members.length
-  const onlyMcp = count > 0 && !d.clients.some((c) => chosen(c.id) && c.native)
-  const valid = count >= 2 && draft.name.trim() && (draft.scope !== 'custom' || rootText(draft).trim())
+  const picked = d.clients.filter((c) => chosen(c.id))
+  const onlyMcp = count > 0 && picked.every((c) => c.mode === 'manual')
+  const needsFolder = picked.filter((c) => c.projectOnly && (draft.inject || (draft.live && c.live)))
+  const valid =
+    count >= 2 &&
+    draft.name.trim() &&
+    (!needsFolder.length || draft.scope === 'custom') &&
+    (draft.scope !== 'custom' || rootText(draft).trim())
   return (
     <>
       <div className="title">
@@ -635,6 +733,7 @@ function Builder({
       </div>
       <section className="panel diagram">
         <FlowField running={motion && !draft.paused} />
+        {motion && !draft.paused && <Lens />}
         <div className="row">
           <div className="name">
             {renaming ? (
@@ -746,8 +845,10 @@ function Builder({
               </label>
             ))}
           </div>
-          {d.clients.some((c) => !c.native && chosen(c.id)) && (
-            <small className="toolHint">MCP 成员需在「连接检查」配置后主动调用工具。</small>
+          {picked.some((c) => !c.native) && (
+            <small className="toolHint">
+              MCP 检索取决于模型是否调用工具。JetBrains 和自定义成员需首次配置。
+            </small>
           )}
         </section>
         <section className="panel">
@@ -769,13 +870,30 @@ function Builder({
               ))}
             </select>
           </div>
+          {!!needsFolder.length && draft.scope !== 'custom' && (
+            <div className="notice">
+              请为 {needsFolder.map((c) => c.name).join('、')} 选择工作目录。
+              <button onClick={() => change({ scope: 'custom' })}>指定目录</button>
+            </div>
+          )}
           {draft.scope === 'custom' && (
-            <textarea
-              aria-label="指定目录"
-              value={rootText(draft)}
-              placeholder="项目绝对路径，每行一个。目录之间相互隔离。"
-              onChange={(e) => change({ roots: e.target.value.split('\n') })}
-            />
+            <>
+              <textarea
+                aria-label="指定目录"
+                value={rootText(draft)}
+                placeholder="项目绝对路径，每行一个。目录之间相互隔离。"
+                onChange={(e) => change({ roots: e.target.value.split('\n') })}
+              />
+              {d.picker && (
+                <div className="rootPicker">
+                  <FolderButton
+                    api={api}
+                    label="添加目录"
+                    onPick={(path) => change({ roots: [...new Set([...draft.roots.filter(Boolean), path])] })}
+                  />
+                </div>
+              )}
+            </>
           )}
           {onlyMcp ? (
             <div className="toolOnly">
@@ -791,7 +909,15 @@ function Builder({
               <label className="option" key={key}>
                 <span>
                   <b>{label}</b>
-                  <small>{desc}</small>
+                  <small>
+                    {key === 'history' && picked.some((c) => !c.history)
+                      ? '仅导入支持历史读取的成员记录'
+                      : key === 'live' && picked.some((c) => c.mode === 'hook')
+                        ? '按成员能力同步提问或回复'
+                        : key === 'inject' && picked.some((c) => !c.native)
+                          ? '启用会话加载或首轮检索引导'
+                          : desc}
+                  </small>
                 </span>
                 <input
                   role="switch"
@@ -833,6 +959,7 @@ function Memory({ d, run, show, refresh, toast, filter, filterSet, query, search
     [error, fail] = useState('')
   const [note, edit] = useState(false)
   const sources = {
+    desk: '协作台',
     hook: '自动同步',
     history: '历史记录',
     manual: '手动添加',
@@ -1077,10 +1204,10 @@ function Health({ d, run, show, refresh, removeClient }) {
       const r = await api('preview', { agent: c.id, cwd: path })
       show({
         title: c.name + ' · 下次启动预览',
-        body: (
-          <p className="pre">
-            {r.text || '没有可加载的记忆。请检查工作目录、互联组、自动加载开关，以及其他成员是否已有记录。'}
-          </p>
+        body: r.text ? (
+          <ContextView text={r.text} clients={d.clients} />
+        ) : (
+          <p>没有可加载的记忆。请检查工作目录、互联组、自动加载开关，以及其他成员是否已有记录。</p>
         ),
       })
     })
@@ -1105,6 +1232,11 @@ function Health({ d, run, show, refresh, removeClient }) {
             value={path}
             onChange={(e) => set(e.target.value)}
           />
+          {d.picker && (
+            <div className="rootPicker">
+              <FolderButton api={api} onPick={set} />
+            </div>
+          )}
         </label>
         <Paths d={d} />
         <small>预览只读取当前索引，不向模型发送消息。收到回调仅表示钩子已运行。</small>
@@ -1129,7 +1261,19 @@ function Health({ d, run, show, refresh, removeClient }) {
               <small>
                 {c.contact ? '最近回调 ' + c.contact.evt + ' · ' + time(c.contact.at) : '未收到回调'}
               </small>
-              {c.path && <code>{c.path}</code>}
+              <div className="abilities">
+                <small>{c.method}</small>
+                {c.history && <small>历史导入</small>}
+                {c.live && (
+                  <small>
+                    {['copilot', 'codebuddy', 'devin', 'kiro', 'openhands'].includes(c.id)
+                      ? '同步提问'
+                      : '同步对话'}
+                  </small>
+                )}
+                {c.delivered && <small>上次返回上下文 · {time(c.delivered)}</small>}
+              </div>
+              {c.path && <code className="pre">{c.path}</code>}
               {(g || c.installed || c.invalid || !c.native) && <p>{c.notice}</p>}
               <div className="actions">
                 {c.native && (
@@ -1186,7 +1330,11 @@ function Help({ d }) {
         ],
         [
           '添加其他 Agent',
-          '点「添加 Agent」搜索预设，或给自定义 MCP 客户端命名，再保存互联组。Cursor 需绑定旧记录目录，OpenCode 需重启以加载本地插件。标有 MCP 工具的成员需要到「连接检查」复制配置，在客户端启用并调用 coagent_peers。要删除新增的成员，先移出互联组，再到「连接检查」点「移除成员」。',
+          '点击「添加 Agent」选择客户端，保存后会自动安装会话钩子或插件。OpenHands 和 Kiro IDE 请指定项目根目录。Zed、goose 会自动配置 MCP 并提示首轮检索，JetBrains 和自定义成员仍需首次手动配置。移除时先从组内取消勾选并保存，再到「连接检查」移除成员。',
+        ],
+        [
+          '在协作台提问',
+          '先保存互联组，再选择已安装且已登录的 Codex 或 Claude Code CLI 和项目目录。发送前可以查看或取消本次附带的共享记忆。引用追问或交给另一端复核只会生成草稿。点击发送才会调用模型。仅支持只读分析，不会接管原窗口。清空记录不删除已同步的问答。',
         ],
         [
           '验证自动交接',

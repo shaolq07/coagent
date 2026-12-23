@@ -172,7 +172,8 @@ function publishLocal() {
   const entries = execFileSync(tar, ['-tf', archive], { windowsHide: true, encoding: 'utf8' })
   assert.deepEqual(entries.trim().split(/\r?\n/).sort(), files)
   for (const name of [...files, filename]) {
-    const target = join(release, name)
+    // Never overwrite an older copy running from the release directory.
+    const target = name === filename ? join(release, name) : join(release, 'v' + version, name)
     mkdirSync(dirname(target), { recursive: true })
     assert.equal(realpathSync(dirname(target)), dirname(target), '输出目录不能是链接。')
     assert(!existsSync(target) || lstatSync(target).isFile(), '输出文件不能是链接或目录。')
@@ -192,6 +193,7 @@ function publishLocal() {
 try {
   copyFileSync(join(root, 'LICENSE'), output('LICENSE'))
   copyFileSync(join(root, 'docs/network.png'), output('docs/network.png'))
+  copyFileSync(join(root, 'docs/night.png'), output('docs/night.png'))
   copyFileSync(join(root, 'docs/AGENTS.md'), output('docs/AGENTS.md'))
   copyFileSync(join(root, 'docs/directory.png'), output('docs/directory.png'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')

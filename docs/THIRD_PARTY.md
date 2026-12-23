@@ -8,7 +8,8 @@ Windows 便携包内的 CoAgent 代码采用 [MIT 许可证](LICENSE)。下列�
 | React、React DOM、Scheduler、Lucide | 桌面界面与通用图标 | [npm 组件许可证](licenses/NPM-LICENSES.txt) |
 | [IBM Plex Sans](https://github.com/IBM/plex) | Fontsource 提供的拉丁字符字体，保留原始字体文件 | [SIL Open Font License 1.1](licenses/NPM-LICENSES.txt) |
 | [Lobe Icons](https://github.com/lobehub/lobe-icons) | Agent 标识 | [LobeHub MIT 许可证](licenses/NPM-LICENSES.txt) |
-| MCP TypeScript SDK、Zod、JSONC Parser 及相关依赖 | 本机工具通信、数据校验和配置解析 | [npm 组件许可证](licenses/NPM-LICENSES.txt) |
+| MCP TypeScript SDK、Zod 及相关依赖 | 本机工具通信与数据校验 | [npm 组件许可证](licenses/NPM-LICENSES.txt) |
+| jsonc-parser、smol-toml、yaml | 读取与更新客户端的 JSONC、TOML 和 YAML 配置 | [npm 组件许可证](licenses/NPM-LICENSES.txt) |
 
 所列产品名称与标识归各自权利人所有，仅用于识别可连接的客户端。CoAgent 是独立开发的工具，与这些平台没有隶属或背书关系。
 

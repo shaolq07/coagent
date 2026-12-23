@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import {
   applyEdits,
   createScanner,
@@ -94,7 +94,7 @@ function read(path) {
 }
 
 // Stage beside the target to keep replacement atomic, including on Windows.
-function replace(path, before, after) {
+function replace(path, before, after, vault) {
   if (before === after) return
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const base = path + '.coagent-' + Date.now() + '-' + randomUUID()
@@ -102,7 +102,10 @@ function replace(path, before, after) {
   const options = { flag: 'wx', mode: 0o600, flush: true }
   try {
     if (after !== null) writeFileSync(temp, after, options)
-    if (before !== null) writeFileSync(base + '.bak', before, options)
+    if (before !== null) {
+      if (vault) mkdirSync(vault, { recursive: true, mode: 0o700 })
+      writeFileSync(vault ? join(vault, basename(base) + '.bak') : base + '.bak', before, options)
+    }
     if (read(path) !== before) throw new Error('配置已被其他程序修改，请重试')
     if (after === null) unlinkSync(path)
     else renameSync(temp, path)

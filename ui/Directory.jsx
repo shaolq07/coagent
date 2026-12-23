@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Plus, Search, ExternalLink, Copy, Check, ChevronRight } from 'lucide-react'
+import { Search, ExternalLink, Copy, Check, ChevronRight } from 'lucide-react'
 
 function Guide({ client }) {
   return client.url ? (
@@ -10,6 +10,7 @@ function Guide({ client }) {
 }
 
 export function Directory({ api, Logo, add }) {
+  const [picked, select] = useState([])
   const [search, query] = useState(''),
     [items, put] = useState(),
     [name, rename] = useState('')
@@ -94,22 +95,38 @@ export function Directory({ api, Logo, add }) {
           </div>
           <div className="directoryList">
             {filtered?.map((c) => (
-              <div className="entry" key={c.id}>
+              <div
+                className="entry"
+                key={c.id}
+                onClick={(e) => {
+                  if (!pending && !e.target.closest('a,button'))
+                    select((prev) =>
+                      prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id],
+                    )
+                }}
+              >
                 <Logo id={c.id} size={28} />
                 <div>
                   <b>{c.name}</b>
                   {c.detected && <small className="found">已检测到</small>}
                   <div className="entryMeta">
-                    <small className={'chip' + (c.native ? ' good' : '')}>
-                      {c.native ? '自动接入' : 'MCP 工具'}
-                    </small>
+                    <small className={'chip' + (c.native ? ' good' : '')}>{c.method}</small>
                     <Guide client={c} />
                   </div>
-                  {c.native && <small className="hint">{c.hint}</small>}
+                  <small className="hint">{c.notice || c.hint}</small>
                 </div>
-                <button disabled={pending} aria-label={'添加 ' + c.name} onClick={() => submit({ id: c.id })}>
-                  <Plus />
-                  添加
+                <button
+                  className="pickAgent"
+                  disabled={pending}
+                  aria-label={'添加 ' + c.name}
+                  aria-pressed={picked.includes(c.id)}
+                  onClick={() =>
+                    select((prev) =>
+                      prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id],
+                    )
+                  }
+                >
+                  {picked.includes(c.id) && <Check />}
                 </button>
               </div>
             ))}
@@ -124,9 +141,20 @@ export function Directory({ api, Logo, add }) {
           {error}
         </div>
       )}
-      <small>
-        添加后会在当前草稿中勾选。保存后，MCP 成员还需在「连接检查」复制配置到对应客户端，按需读写记忆。
-      </small>
+      <div className="row pickFooter">
+        <small>
+          {custom ? '保存互联组后，按配置指南在客户端启用。' : '支持多选，添加到草稿后可核对配置。'}
+        </small>
+        {!custom && (
+          <button
+            className="primary"
+            disabled={pending || !picked.length}
+            onClick={() => submit({ ids: picked })}
+          >
+            添加所选{picked.length ? ' · ' + picked.length : ''}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

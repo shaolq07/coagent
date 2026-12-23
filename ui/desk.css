@@ -1,0 +1,270 @@
+.desk {
+  max-width: 960px;
+  margin: 0 auto;
+}
+.deskTools,
+.targets,
+.folderRow,
+.composerBar,
+.composerBar label,
+.deskMeta,
+.deskMeta span,
+.cite,
+.taskMeta,
+.taskTools,
+.suggest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.deskTools {
+  gap: 22px;
+  margin-top: 28px;
+}
+.targets {
+  gap: 16px;
+  flex-shrink: 0;
+}
+.app .targets button {
+  border-radius: 0;
+  min-height: 42px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+.app .targets button[aria-pressed='true'] {
+  border-bottom: 2px solid var(--accent);
+  opacity: 1;
+}
+.folderRow,
+.folderRow input {
+  flex: 1;
+  min-width: 0;
+}
+.folderRow input {
+  width: 100%;
+}
+.folderRow button,
+.app .folderPick {
+  flex-shrink: 0;
+}
+.deskMeta {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 20px 0 11px;
+  flex-wrap: wrap;
+}
+.deskMeta span {
+  gap: 5px;
+}
+.desk .compose {
+  background: var(--panel);
+  border: 1px solid var(--control);
+  border-radius: 16px;
+  padding: 14px 15px 12px;
+  margin-top: 12px;
+}
+.desk .compose:focus-within {
+  border-color: var(--accent);
+}
+.app .compose textarea {
+  border-radius: 0;
+  background: transparent;
+  padding: 3px 2px;
+  line-height: 1.75;
+  font-size: 15px;
+  border: 0;
+  outline: none;
+  min-height: 116px;
+  box-shadow: none;
+}
+.composerBar,
+.deskMeta {
+  justify-content: space-between;
+}
+.composerBar label {
+  cursor: pointer;
+  gap: 7px;
+  font-size: 13px;
+}
+.composerBar input {
+  accent-color: var(--key);
+  margin: 0;
+  width: 15px;
+  height: 15px;
+}
+.cite {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.cite span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.deskHint,
+.taskPath {
+  display: block;
+  overflow-wrap: anywhere;
+  margin-top: 10px;
+  line-height: 1.7;
+}
+.deskContext {
+  font-size: 13px;
+  color: var(--accent);
+  margin-top: 10px;
+}
+.deskContext summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.contextView {
+  max-height: min(42vh, 390px);
+  overflow: auto;
+  margin-top: 8px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.contextItem {
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  text-align: left;
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.contextItem div {
+  margin-top: 6px;
+}
+.contextProject {
+  display: block;
+}
+.deskContext pre {
+  max-height: 185px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.deskError {
+  color: var(--negative);
+  padding-top: 12px;
+}
+.suggest {
+  margin: 34px 0;
+  align-items: start;
+  flex-direction: column;
+  gap: 5px;
+}
+.suggest button {
+  text-align: left;
+}
+.deskLog {
+  margin-top: 32px;
+}
+.task {
+  display: block;
+  border-top: 1px solid var(--border);
+  padding: 20px 0 16px;
+  margin-top: 14px;
+}
+.taskMeta {
+  flex-wrap: wrap;
+}
+.taskMeta b {
+  white-space: nowrap;
+}
+.taskMeta span {
+  overflow-wrap: anywhere;
+}
+.taskMeta span.failed {
+  color: var(--negative);
+}
+.task .taskQuestion + button {
+  margin-top: 6px;
+}
+.taskMeta span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.taskMeta small {
+  margin-left: auto;
+}
+.taskQuestion,
+.taskAnswer {
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.taskQuestion {
+  font-weight: 500;
+  margin: 16px 0 10px;
+}
+.taskAnswer {
+  max-height: 48vh;
+  overflow: auto;
+  padding: 0 14px;
+  border-left: 2px solid var(--control);
+}
+.taskTools {
+  margin-top: 10px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.app .taskTools button {
+  font-size: 13px;
+}
+.app .taskTools .link {
+  color: var(--accent);
+}
+.app .rootPicker {
+  display: flex;
+  justify-content: flex-end;
+  margin: 8px 0;
+}
+.app .rootPicker button {
+  min-height: 30px;
+  font-size: 13px;
+}
+.app .navActivity {
+  width: 7px;
+  height: 7px;
+  background: var(--positive);
+  border-radius: 50%;
+  margin-left: auto;
+}
+@media (max-width: 880px) {
+  .deskTools {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 14px;
+  }
+}
+@media (max-width: 580px) {
+  .desk .compose {
+    padding: 9px;
+  }
+  .composerBar {
+    flex-wrap: wrap;
+  }
+  .composerBar button {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .composerBar label {
+    font-size: 12px;
+  }
+  .app .folderPick {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .taskMeta {
+    gap: 6px;
+  }
+  .taskMeta small {
+    margin-left: 0;
+  }
+  .taskTools {
+    gap: 10px;
+  }
+}

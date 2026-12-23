@@ -47,7 +47,7 @@ export async function serve(data, home) {
           if ((bytes += chunk.length) > 128000) return send(413, '{}')
           bufs.push(chunk)
         }
-        const result = service.api(path.slice(5), JSON.parse(Buffer.concat(bufs).toString()))
+        const result = await service.api(path.slice(5), JSON.parse(Buffer.concat(bufs).toString()))
         send(200, JSON.stringify(result))
       } else {
         const file = path === '/' ? 'index.html' : path.slice(1)
@@ -66,6 +66,7 @@ export async function serve(data, home) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   origin = 'http://127.0.0.1:' + server.address().port
   const timer = setInterval(() => {
+    service.desk.prune()
     if (!service.sync.running) void service.scan()
   }, 45000)
   void service.scan()

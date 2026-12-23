@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, delimiter, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { names, agents, standard, check } from './store.mjs'
+import { capabilities } from './bridges.mjs'
+import { names, standard, check } from './store.mjs'
 import { catalog } from './catalog.mjs'
 import { historyRoots } from './history.mjs'
 import { openCodeRoots, openCodeConfig } from './opencode.mjs'
@@ -48,25 +49,23 @@ export function installed(store) {
   const defaults = standard.map((id) => ({ id, name: names[id] }))
   return [
     ...defaults,
-    ...store
-      .all('SELECT * FROM clients ORDER BY rowid')
-      .map(
-        (c) =>
-          listed.find((r) => r.id === c.id) || {
-            ...c,
-            custom: true,
-            bin: [],
-            format: 'mcpServers',
-            hint: '在支持本地 stdio 的客户端中添加 MCP 服务器。请将生成的字段合并到已有配置。',
-          },
-      ),
+    ...store.all('SELECT * FROM clients ORDER BY rowid').map(
+      (c) =>
+        listed.find((r) => r.id === c.id) || {
+          ...c,
+          custom: true,
+          bin: [],
+          format: 'mcpServers',
+          hint: '在支持本地 stdio 的客户端中添加 MCP 服务器。请将生成的字段合并到已有配置。',
+        },
+    ),
   ]
 }
 export function directoryList(store, home) {
   const ids = installed(store).map((c) => c.id)
   return listed
     .filter((c) => !ids.includes(c.id))
-    .map((c) => ({ ...c, native: agents.includes(c.id), detected: detect(home, c) }))
+    .map((c) => ({ ...c, ...capabilities(c.id), detected: detect(home, c) }))
 }
 export function register(store, p) {
   const list = installed(store)

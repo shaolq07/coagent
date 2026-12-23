@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { agents, standard, names, check, Store, groupConfig, scope, directory } from './store.mjs'
+import { bridgeFor, capabilities, enabled, inspectBridge, planBridges, applyBridge } from './bridges.mjs'
 import { readHistory } from './history.mjs'
 import {
   installed as clientsFor,
@@ -14,6 +15,8 @@ import {
 import { openCodeHistory } from './opencode.mjs'
 import { cursorBuckets, bindCursor, cursorHistory } from './cursor-history.mjs'
 import { mcpConfig } from './mcp-config.mjs'
+import { Desk } from './desk.mjs'
+import { pickFolder, closePicker } from './picker.mjs'
 
 export function cli(data, home, agent, mode) {
   return [
@@ -39,6 +42,7 @@ export class Service {
     this.data = data
     this.home = home
     this.store = new Store(data)
+    this.desk = new Desk(this.store)
     this.cursors = new Map()
     this.sync = { running: false, count: 0, last: null, issues: [] }
     this.epoch = 0
@@ -52,12 +56,15 @@ export class Service {
     const counts = s.all('SELECT agent,count(*) AS n FROM memory GROUP BY agent')
     const clients = clientsFor(s).map((client) => {
       const { id } = client
-      const native = agents.includes(id)
+      const info = capabilities(id)
+      const group = groups.find((g) => g.members.includes(id))
       let status
       try {
-        status = native
-          ? config('inspect', id, home, this.command(id))
-          : { installed: false, notice: client.hint }
+        status = bridgeFor(id)
+          ? inspectBridge(id, home, cli(this.data, this.home, id, 'hook'), group?.roots || [])
+          : agents.includes(id)
+            ? config('inspect', id, home, this.command(id))
+            : { installed: false, notice: client.hint }
       } catch (e) {
         status = { installed: false, notice: e.message, invalid: true }
       }
@@ -65,7 +72,9 @@ export class Service {
       return {
         id,
         name: client.name,
-        native,
+        ...info,
+        active: bridgeFor(id) ? enabled(id, group) : !!(info.native && group && (group.live || group.inject)),
+        delivered: s.one('SELECT at FROM delivery WHERE agent=? AND gid=?', id, group?.id || '')?.at,
         removable: !standard.includes(id),
         url: client.url,
         detected: detect(home, client),
@@ -77,6 +86,9 @@ export class Service {
     return {
       groups,
       clients,
+      picker: process.platform === 'win32',
+      running: this.desk.active?.job.agent || null,
+      dark: s.one("SELECT value FROM preferences WHERE key='dark'")?.value === 1,
       motion: s.one("SELECT value FROM preferences WHERE key='motion'")?.value !== 0,
       sync: this.sync,
       data: this.data,
@@ -86,7 +98,7 @@ export class Service {
       total: counts.reduce((n, r) => n + r.n, 0),
     }
   }
-  configure(input, remove = false) {
+  configure(input, remove = false, preview = false) {
     const { store: s, home } = this
     const groups = s.groups(),
       old = groups.find((g) => g.id === input.id)
@@ -102,9 +114,24 @@ export class Service {
       for (const r of next.roots)
         check(statSync(r, { throwIfNoEntry: false })?.isDirectory(), '指定的项目目录不存在')
     const activate = next && (next.live || next.inject) ? next.members.filter((a) => agents.includes(a)) : []
+    const plan = planBridges(home, (id) => cli(this.data, home, id, 'hook'), old, next)
+    if (preview) {
+      const paths = activate.map((id) => config('inspect', id, home, this.command(id)).path)
+      return {
+        paths: [...new Set([...paths, ...plan.install.map((f) => f.path)].filter(Boolean))],
+        detach: plan.detach.map((f) => f.path),
+        warnings: plan.warnings,
+      }
+    }
     const installed = [],
-      warnings = []
+      written = [],
+      warnings = plan.warnings
     try {
+      for (const file of plan.install) {
+        if (file.before === file.after) continue
+        applyBridge(file, this.data)
+        written.push(file)
+      }
       for (const a of activate) {
         const cmd = this.command(a)
         const exists = config('inspect', a, home, cmd).installed
@@ -114,6 +141,13 @@ export class Service {
       }
       s.tx(() => (next ? s.save(next) : s.remove(old)))
     } catch (e) {
+      for (const file of written.reverse()) {
+        try {
+          applyBridge(file, this.data, true)
+        } catch {
+          warnings.push(file.path)
+        }
+      }
       for (const a of installed)
         try {
           config('remove', a, home, this.command(a))
@@ -121,6 +155,14 @@ export class Service {
           warnings.push(names[a])
         }
       throw Error(e.message + (warnings.length ? '；未能移除配置 ' + warnings.join('、') : ''))
+    }
+    if (old) this.desk.clear(old.id)
+    for (const file of plan.detach) {
+      try {
+        applyBridge(file, this.data)
+      } catch (e) {
+        warnings.push(file.name + ' 已停止原共享，请检查残留配置 ' + file.path + '。' + e.message)
+      }
     }
     for (const a of old?.members || [])
       if (agents.includes(a) && !activate.includes(a)) {
@@ -234,11 +276,41 @@ export class Service {
   api(action, p = {}) {
     const s = this.store
     switch (action) {
+      case 'chooseFolder':
+        return pickFolder().then((path) => ({ path }))
+      case 'deskStatus':
+        return this.desk.status()
+      case 'deskPreview':
+        return this.desk.preview(p)
+      case 'deskStart':
+        return this.desk.start(p)
+      case 'deskList':
+        return this.desk.list()
+      case 'deskStop':
+        return this.desk.stop(p.id)
+      case 'deskClear':
+        check(!this.desk.active, '请先停止正在运行的任务')
+        return this.desk.clear()
       case 'catalog':
         return { items: directoryList(s, this.home) }
       case 'addClient':
         return s.tx(() => register(s, p))
+      case 'addClients': {
+        check(
+          Array.isArray(p.ids) &&
+            p.ids.length > 0 &&
+            p.ids.length <= 32 &&
+            p.ids.every((id) => typeof id === 'string' && id),
+          '请选择要添加的成员',
+        )
+        return s.tx(() => ({ items: p.ids.map((id) => register(s, { id })) }))
+      }
       case 'removeClient': {
+        if (bridgeFor(p.id))
+          check(
+            !inspectBridge(p.id, this.home, cli(this.data, this.home, p.id, 'hook'), []).installed,
+            '请先移除互联配置',
+          )
         if (agents.includes(p.id))
           check(!config('inspect', p.id, this.home, this.command(p.id)).installed, '请先移除互联配置')
         return s.tx(() => unregister(s, p.id))
@@ -252,6 +324,12 @@ export class Service {
         void this.scan()
         return {}
       }
+      case 'theme':
+        check(typeof p.dark === 'boolean')
+        s.run("INSERT OR REPLACE INTO preferences(key,value) VALUES('dark',?)", Number(p.dark))
+        return {}
+      case 'plan':
+        return this.configure(p, false, true)
       case 'motion':
         check(typeof p.enabled === 'boolean')
         s.run("INSERT OR REPLACE INTO preferences(key,value) VALUES('motion',?)", Number(p.enabled))
@@ -266,12 +344,25 @@ export class Service {
         const g = s.groups().find((g) => g.id === p.id)
         check(g, '互联组不存在')
         s.tx(() => s.save({ ...g, paused: !!p.paused }))
+        if (p.paused) this.desk.clear(g.id)
         this.epoch++
         this.cursors.clear()
         void this.scan()
         return {}
       }
       case 'cleanup': {
+        if (bridgeFor(p.agent)) {
+          check(!s.groups().some((g) => g.members.includes(p.agent)), '请先解除该 Agent 的互联')
+          const plan = planBridges(
+            this.home,
+            (id) => cli(this.data, this.home, id, 'hook'),
+            { members: [p.agent], roots: [], inject: true },
+            null,
+          )
+          check(!plan.warnings.length, plan.warnings.join(' '))
+          for (const file of plan.detach) applyBridge(file, this.data)
+          return {}
+        }
         check(
           agents.includes(p.agent) && !s.groups().some((g) => g.members.includes(p.agent)),
           '请先解除该 Agent 的互联',
@@ -325,6 +416,8 @@ export class Service {
   }
   close() {
     this.closed = true
+    this.desk.clear()
+    closePicker()
     this.epoch++
     this.store.close()
   }

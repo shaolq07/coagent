@@ -80,7 +80,8 @@ test('the directory detects a local preset, lists every optional client and supp
   const before = readdirSync(home, { recursive: true }).sort()
   for (const preset of presets) {
     const { id, name, format } = preset
-    assert.equal(preset.native, native.includes(id))
+    assert.equal(preset.native, !['zed', 'goose', 'jetbrains'].includes(id))
+    assert.equal(preset.history, native.includes(id))
     assert.equal(new URL(preset.url).protocol, 'https:')
     assert.deepEqual(api('addClient', { id }), { id, name })
     assert.throws(() => api('addClient', { id }))

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as wait } from 'node:timers/promises'
 import { gunzipSync, zstdDecompressSync } from 'node:zlib'
 import { Service } from '../backend/service.mjs'
+import { findCli, runCli } from '../backend/runner.mjs'
 
 const base = resolve(tmpdir())
 const home = mkdtempSync(join(base, 'coagent-cli-test-'))
@@ -24,8 +25,22 @@ const second = 'claude-second-' + runId
 const third = 'codex-third-' + runId
 const control = 'codex-outside-' + runId
 const secret = 'dummy-local-' + randomUUID()
+const reviewModel = 'gpt-oss:20b'
 const seen = new Map()
 const quote = JSON.stringify
+const reviews = new Map(
+  ['codex', 'claude'].map((agent) => {
+    const id = 'review-' + agent + '-' + randomUUID()
+    return [
+      agent,
+      {
+        id,
+        prompt: [id, '请只读检查「交接项目」。', `请原样引用 "你好" 和 '只读'，保留 & | < >。`].join('\n'),
+        reply: '检查通过。\n引用 “你好” 和 “只读” · ' + id,
+      },
+    ]
+  }),
+)
 
 function respondCodex(response, answer) {
   const content = [{ type: 'output_text', text: answer, annotations: [] }]
@@ -105,6 +120,17 @@ const mock = createServer(async (req, res) => {
       throw new Error('Unexpected non-fixture authorization')
     }
     const endpoint = req.url.split('?')[0]
+    // Codex --oss checks the Ollama inventory before sending a Responses request.
+    // Advertise an already-loaded local model so no pull or daemon is needed.
+    if (endpoint === '/v1/models' || endpoint === '/api/tags' || endpoint === '/api/version') {
+      const inventory = {
+        '/v1/models': { object: 'list', data: [{ id: reviewModel, object: 'model' }] },
+        '/api/tags': { models: [{ name: reviewModel, model: reviewModel }] },
+        '/api/version': { version: '0.20.0' },
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      return res.end(quote(inventory[endpoint]))
+    }
     if (endpoint === '/v1/messages/count_tokens') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       return res.end('{"input_tokens":25}')
@@ -118,6 +144,15 @@ const mock = createServer(async (req, res) => {
     const body = JSON.parse(bytes)
     const codex = endpoint === '/v1/responses'
     const prompt = quote(codex ? body.input : body.messages)
+    const review = reviews.get(codex ? 'codex' : 'claude')
+    if (prompt.includes(review.id)) {
+      seen.set(review.id, {
+        exact: prompt.includes(quote(review.prompt).slice(1, -1)),
+        memory: quote(body).includes('[CoAgent:memory]'),
+        localModel: !codex || body.model === reviewModel,
+      })
+      return codex ? respondCodex(res, review.reply) : respondClaude(res, body, review.reply)
+    }
     const turn = (codex ? [control, third, first] : [second]).find((id) => prompt.includes(id))
     if (turn) {
       const peer = turn === third || turn === control ? second : first
@@ -286,6 +321,61 @@ function claudeCommand() {
   throw Error('Claude Code CLI was not found')
 }
 
+async function checkReadOnlyRunner({ cwd, env }, url) {
+  // Use clean CLI profiles separate from the hook-enabled test accounts.
+  // --ignore-user-config skips the fixture's custom model provider. Use the
+  // built-in OSS route. The allowlist, dummy keys and dead proxies stay in force.
+  const isolated = {
+    ...env,
+    CODEX_HOME: join(home, 'review-codex'),
+    CLAUDE_CONFIG_DIR: join(home, 'review-claude'),
+  }
+  mkdirSync(isolated.CODEX_HOME)
+  mkdirSync(isolated.CLAUDE_CONFIG_DIR)
+  assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/)
+  assert.equal(isolated.ANTHROPIC_BASE_URL, url)
+  assert.equal(isolated.OPENAI_BASE_URL, url + '/v1')
+  for (const [agent, review] of reviews) {
+    const cli = findCli(agent, isolated)
+    assert.ok(cli, agent + ' CLI was not found by the runner')
+    const args = [...cli.args]
+    const profile = { ...isolated }
+    if (agent === 'codex') {
+      args.push('--oss', '--local-provider', 'ollama', '--model', reviewModel)
+      profile.CODEX_OSS_BASE_URL = url + '/v1'
+      profile.CODEX_OSS_PORT = new URL(url).port
+      profile.OLLAMA_HOST = url
+      if (process.platform === 'win32') profile.PATH = join(profile.SystemRoot, 'System32')
+    } else args.push('--model', 'sonnet', '--max-turns', '1')
+    console.log('Checking', agent, 'read-only runner with the loopback provider')
+    let reported = false
+    const job = runCli({
+      agent,
+      cwd,
+      prompt: review.prompt,
+      env: profile,
+      command: { command: cli.command, args },
+      onProgress: (status) => {
+        if (typeof status === 'string' && status.trim()) reported = true
+      },
+    })
+    const deadline = setTimeout(() => job.stop(), 35000)
+    try {
+      const reply = await job.done
+      assert.deepEqual(
+        seen.get(review.id),
+        { exact: true, memory: false, localModel: true },
+        agent + ' runner did not preserve stdin',
+      )
+      assert.ok(reply === review.reply, agent + ' runner failed to return the exact multiline reply')
+      assert.ok(reported, agent + ' runner did not report progress')
+    } finally {
+      clearTimeout(deadline)
+    }
+  }
+  console.log('PASS Both read-only clients preserved multiline Chinese input, quotes and replies.')
+}
+
 let service
 try {
   mkdirSync(project)
@@ -295,7 +385,11 @@ try {
   const options = { cwd: project, env: testEnvironment(url) }
   service = new Service(data, home)
   if (process.argv.includes('--packaged')) {
-    const directory = resolve('release', 'CoAgent')
+    const directory = resolve(
+      'release',
+      'v' + JSON.parse(readFileSync('package.json', 'utf8')).version,
+      'CoAgent',
+    )
     const bin = join(directory, 'node.exe'),
       entry = join(directory, 'backend', 'main.mjs')
     assert.ok(existsSync(bin) && existsSync(entry))
@@ -403,6 +497,7 @@ try {
   await codex(control, outside)
   assert.deepEqual(seen.get(control), { marker: false, question: false, answer: false })
   assert.equal(service.store.list({ query: control }).total, 0)
+  await checkReadOnlyRunner(options, url)
   service.configure({ id: group.id }, true)
   assert.equal(service.store.list().total, 0)
   console.log('PASS Codex → Claude Code → Codex. Prompts and replies stayed in the selected project.')

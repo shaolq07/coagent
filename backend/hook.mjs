@@ -3,7 +3,12 @@ export function handleHook(store, agent, input) {
   if (!agents.includes(agent) || !input) return
   if (
     agent === 'claude' &&
-    (input.cursor_version ||
+    (process.env.TRAE_PROJECT_DIR ||
+      process.env.TRAE_ENV_FILE ||
+      process.env.DEVIN_PROJECT_DIR ||
+      process.env.CODEBUDDY_PROJECT_DIR ||
+      process.env.OPENHANDS_EVENT_TYPE ||
+      input.cursor_version ||
       input.workspace_roots ||
       (process.env.CURSOR_VERSION && process.env.CURSOR_PROJECT_DIR))
   )

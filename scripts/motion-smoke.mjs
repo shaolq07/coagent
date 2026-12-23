@@ -77,7 +77,7 @@ async function compare(page, a, b) {
 async function checkField(page) {
   const field = page.locator('.diagram canvas.flowField')
   const rail = page.locator('aside canvas.railFlow')
-  const fields = page.locator('canvas.flowField')
+  const fields = page.locator('canvas.flowField, canvas.aurora')
   await Promise.all([field.waitFor(), rail.waitFor()])
   await page.waitForTimeout(900)
   assert.ok(
@@ -89,14 +89,14 @@ async function checkField(page) {
   await page.waitForTimeout(650)
   const after = await shot(page, 'active-b')
   const end = await captureFields()
-  assert.equal(end.length, 2)
+  assert.equal(end.length, 3)
   assert.ok(
     end.every((frame, i) => frame !== start[i]),
-    'Both the sidebar and diagram fields should animate',
+    'The aurora, sidebar and diagram fields should animate',
   )
   const motion = await compare(page, before, after)
   assert.ok(motion.changed > 30, 'The running view should visibly change between frames')
-  // Hide both background canvases for one reference frame.
+  // Hide the three background canvases for one reference frame.
   await fields.evaluateAll((els) =>
     els.forEach((el) => {
       el.style.visibility = 'hidden'

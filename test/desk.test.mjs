@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate as tick } from 'node:timers/promises'
+import { Service } from '../backend/service.mjs'
+import { groupConfig } from '../backend/store.mjs'
+
+function fixture(t, settings = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'coagent-desk-'))
+  const cwd = join(home, '中文 project')
+  const outside = join(home, 'other')
+  mkdirSync(cwd)
+  mkdirSync(outside)
+  const service = new Service(join(home, 'data'), home)
+  t.after(() => {
+    service.close()
+    rmSync(home, { recursive: true, force: true, maxRetries: 3 })
+  })
+  const group = groupConfig(
+    {
+      name: '联调',
+      members: ['codex', 'claude'],
+      scope: 'custom',
+      roots: [cwd],
+      history: false,
+      inject: true,
+      live: true,
+      ...settings,
+    },
+    [],
+  )
+  service.store.save(group)
+  const calls = []
+  const api = (action, p) => service.api(action, p)
+  service.desk.find = () => ({ command: 'stub', args: [] })
+  service.desk.run = (options) => {
+    const call = { ...Promise.withResolvers(), ...options, stopped: false }
+    calls.push(call)
+    return {
+      done: call.promise,
+      stop: () => {
+        call.stopped = true
+      },
+    }
+  }
+  const prepare = (p = {}) => {
+    const opts = { agent: 'codex', cwd, question: '项目还需要哪些测试？', ...p }
+    const result = api('deskPreview', opts)
+    return { ...opts, path: result.cwd, gid: result.gid, context: result.context }
+  }
+  return { api, prepare, calls, service, cwd, outside, group }
+}
+test('desk stages references without sending, returns only project context and syncs clean answers', async (t) => {
+  const { api, prepare, calls, service } = fixture(t)
+  assert.deepEqual(api('deskStatus').available, { claude: true, codex: true })
+  const initial = prepare()
+  assert.equal(calls.length, 0)
+  const { id } = api('deskStart', initial)
+  assert.throws(() => api('deskStart', initial), /已有任务/)
+  assert.throws(() => api('deskClear'), /先停止/)
+  calls[0].onProgress('正在读取项目')
+  assert.equal(api('deskList').jobs[0].progress, '正在读取项目')
+  calls[0].resolve('补充回归测试\ntoken=private123')
+  await tick()
+  assert.equal(api('deskList').jobs[0].shared, true)
+  const review = prepare({ agent: 'claude', replyTo: id, question: '请复核' })
+  assert.match(review.context, /补充回归测试/)
+  assert.match(review.context, /CoAgent:memory/)
+  assert.doesNotMatch(review.context, /private123/)
+  assert.equal(calls.length, 1)
+  api('deskStart', review)
+  assert.ok(calls[1].prompt.includes(review.context))
+  calls[1].resolve('确认建议')
+  await tick()
+  assert.equal(service.store.list().total, 4)
+  assert.equal(prepare({ memory: false }).context, '')
+  api('deskClear')
+  assert.deepEqual(api('deskList').jobs, [])
+  assert.throws(() => prepare({ replyTo: id }), /已失效/)
+  assert.equal(service.store.list().total, 4)
+})
+test('desk rechecks current project, preview, group, allowed executable and disabled synchronization', async (t) => {
+  const { api, prepare, calls, service, cwd, outside } = fixture(t, { live: false })
+  assert.throws(() => prepare({ agent: 'cursor' }), /请选择/)
+  assert.throws(() => prepare({ cwd: outside }), /共享范围/)
+  assert.throws(() => prepare({ cwd: 'relative' }), /目录/)
+  const initial = prepare()
+  api('note', { agent: 'claude', cwd, text: 'New project information' })
+  assert.throws(() => api('deskStart', initial), /已更新/)
+  assert.equal(calls.length, 0)
+  api('deskStart', prepare())
+  calls[0].resolve('这份回答不应同步')
+  await tick()
+  assert.equal(service.store.list().total, 1)
+  assert.equal(api('deskList').jobs[0].shared, false)
+  service.desk.find = () => null
+  assert.throws(() => api('deskStart', prepare()), /未找到/)
+})
+test('stop and pause revoke late results and scope changes clear temporary tasks', async (t) => {
+  const { api, prepare, calls, service, group } = fixture(t)
+  const { id } = api('deskStart', prepare())
+  assert.throws(() => api('deskStop', { id: 'other' }))
+  api('deskStop', { id })
+  assert.ok(calls[0].stopped)
+  api('deskStart', prepare())
+  calls[0].resolve('过期')
+  await tick()
+  assert.equal(api('deskList').jobs[0].state, 'stopped')
+  api('pause', { id: group.id, paused: true })
+  assert.ok(calls[1].stopped)
+  calls[1].resolve('已暂停')
+  await tick()
+  assert.throws(() => prepare(), /启用/)
+  assert.equal(service.store.list().total, 0)
+  assert.deepEqual(api('deskList').jobs, [])
+})
+test('disabling context stops implicit sharing and quotations cannot cross projects', async (t) => {
+  const { api, prepare, calls, cwd, outside } = fixture(t, { scope: 'project', inject: false })
+  api('note', { agent: 'claude', cwd, text: 'Do not inject' })
+  const input = prepare()
+  assert.equal(input.context, '')
+  const { id } = api('deskStart', input)
+  calls[0].resolve('本地回答')
+  await tick()
+  assert.throws(() => prepare({ cwd: outside, replyTo: id }), /已失效/)
+  const p = prepare({ agent: 'claude', replyTo: id })
+  assert.match(p.context, /本地回答/)
+  assert.doesNotMatch(p.context, /Do not inject/)
+  api('deskStart', p)
+  calls[1].reject(Error('登录失效 token=secret'))
+  await tick()
+  assert.equal(api('deskList').jobs[1].state, 'error')
+  assert.doesNotMatch(api('deskList').jobs[1].progress, /secret/)
+})
+test('adding clients as a batch is atomic on failure', (t) => {
+  const { api } = fixture(t)
+  assert.throws(() => api('addClients', { ids: ['gemini', 'unsupported'] }))
+  assert.ok(!api('state').clients.some((c) => c.id === 'gemini'))
+  assert.equal(api('addClients', { ids: ['gemini', 'qwen'] }).items.length, 2)
+})

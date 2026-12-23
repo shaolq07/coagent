@@ -45,6 +45,17 @@ export function scope(g, path) {
   return project(path)
 }
 
+// v0.2 stored only the resolved project. A parent root may once have covered
+// today's nested projects, so legacy rows cannot safely be sent to that parent.
+function needsOrigin(g, dir) {
+  return g.scope === 'custom' && g.roots.some((root) => root !== dir && within(root, dir))
+}
+function fingerprint(gid, agent, session, dir, role, body) {
+  return createHash('sha256')
+    .update(JSON.stringify([gid, agent, session, dir, role, body]))
+    .digest('hex')
+}
+
 export function clean(value) {
   if (typeof value !== 'string' || value.includes('[CoAgent:memory]')) return ''
   return value
@@ -65,15 +76,16 @@ export function clean(value) {
 
 const schema = [
   'CREATE TABLE IF NOT EXISTS groups(id TEXT PRIMARY KEY, cfg TEXT NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY AUTOINCREMENT,gid TEXT,agent TEXT,session TEXT,project TEXT,at INTEGER,role TEXT,body TEXT,fingerprint TEXT UNIQUE,pinned INTEGER DEFAULT 0,source TEXT)',
+  'CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY AUTOINCREMENT,gid TEXT,agent TEXT,session TEXT,project TEXT,at INTEGER,role TEXT,body TEXT,fingerprint TEXT UNIQUE,pinned INTEGER DEFAULT 0,source TEXT,cwd TEXT)',
   'CREATE INDEX IF NOT EXISTS recent ON memory(gid,project,at DESC)',
   'CREATE INDEX IF NOT EXISTS timeline ON memory(gid,at DESC)',
   'CREATE TABLE IF NOT EXISTS forgotten(fingerprint TEXT PRIMARY KEY,gid TEXT)',
   'CREATE TABLE IF NOT EXISTS seen(gid TEXT,agent TEXT,session TEXT,lastId INTEGER,PRIMARY KEY(gid,agent,session))',
   'CREATE TABLE IF NOT EXISTS contact(agent TEXT PRIMARY KEY,at INTEGER,evt TEXT)',
-  'CREATE TABLE IF NOT EXISTS mail(id INTEGER PRIMARY KEY AUTOINCREMENT,gid TEXT,sender TEXT,recipient TEXT,project TEXT,body TEXT,at INTEGER,delivered INTEGER DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS mail(id INTEGER PRIMARY KEY AUTOINCREMENT,gid TEXT,sender TEXT,recipient TEXT,project TEXT,body TEXT,at INTEGER,delivered INTEGER DEFAULT 0,cwd TEXT)',
   'CREATE INDEX IF NOT EXISTS bySource ON memory(gid,agent,source)',
   'CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, value INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS delivery(agent TEXT PRIMARY KEY,at INTEGER NOT NULL,gid TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY, name TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS cursor_records(memory_id INTEGER PRIMARY KEY, bucket TEXT NOT NULL)',
   "CREATE TRIGGER IF NOT EXISTS cursor_records_delete AFTER DELETE ON memory WHEN OLD.agent='cursor' BEGIN DELETE FROM cursor_records WHERE memory_id=OLD.id; END",
@@ -130,6 +142,14 @@ export class Store {
       'PRAGMA busy_timeout=3000;PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA secure_delete=ON;' +
         schema,
     )
+    // The desktop app and hook subprocesses can race on the first upgrade.
+    const missing = (table) => !this.one("SELECT 1 FROM pragma_table_info(?) WHERE name='cwd'", table)
+    const tables = ['memory', 'mail']
+    if (tables.some(missing))
+      this.tx(() => {
+        for (const table of tables)
+          if (missing(table)) this.db.exec('ALTER TABLE ' + table + ' ADD COLUMN cwd TEXT')
+      })
   }
   close() {
     this.db.close()
@@ -163,6 +183,8 @@ export class Store {
   save(g) {
     const prev = this.groups().find((old) => old.id === g.id)
     if (prev) {
+      if (!g.inject || prev.scope !== g.scope || JSON.stringify(prev.roots) !== JSON.stringify(g.roots))
+        this.run('DELETE FROM delivery WHERE gid=?', g.id)
       if (!g.history) this.run("DELETE FROM memory WHERE gid=? AND agent='cursor' AND source='history'", g.id)
       if (!g.history || !g.members.includes('cursor')) this.run('DELETE FROM cursor_paths WHERE gid=?', g.id)
       else
@@ -174,6 +196,7 @@ export class Store {
           this.run('DELETE FROM memory WHERE gid=? AND agent=?', g.id, a)
           this.run('DELETE FROM mail WHERE gid=? AND (sender=? OR recipient=?)', g.id, a, a)
           this.run('DELETE FROM contact WHERE agent=?', a)
+          this.run('DELETE FROM delivery WHERE agent=?', a)
         } else if (!g.history)
           this.run(
             "DELETE FROM memory WHERE gid=? AND agent=? AND ((source='history' AND at<?) OR source='auto')",
@@ -183,19 +206,47 @@ export class Store {
           )
       }
       if (prev.scope !== g.scope || JSON.stringify(g.roots) !== JSON.stringify(prev.roots)) {
-        for (const table of ['memory', 'mail']) {
-          for (const r of this.all('SELECT DISTINCT project FROM ' + table + ' WHERE gid=?', g.id)) {
-            if (scope(g, r.project) !== r.project)
-              this.run('DELETE FROM ' + table + ' WHERE gid=? AND project=?', g.id, r.project)
-          }
-        }
+        this.reassign(g)
       }
       this.run('DELETE FROM seen WHERE gid=?', g.id)
     }
     this.run('INSERT OR REPLACE INTO groups(id,cfg) VALUES(?,?)', g.id, JSON.stringify(g))
   }
+  reassign(g) {
+    for (const table of ['memory', 'mail']) {
+      for (const { project: old, cwd } of this.all(
+        'SELECT DISTINCT project,cwd FROM ' + table + ' WHERE gid=?',
+        g.id,
+      )) {
+        const dir = scope(g, cwd ?? old)
+        if (dir === old) continue
+        const where = ' WHERE gid=? AND project=? AND cwd IS ?'
+        const params = [g.id, old, cwd]
+        if (!dir || !cwd) {
+          this.run('DELETE FROM ' + table + where, ...params)
+          continue
+        }
+        if (table === 'mail') {
+          this.run('UPDATE mail SET project=?' + where, dir, ...params)
+          continue
+        }
+        // A moved hook record must still deduplicate against a history rescan.
+        for (const row of this.all(
+          'SELECT id,agent,session,role,body,pinned FROM memory' + where,
+          ...params,
+        )) {
+          const key = fingerprint(g.id, row.agent, row.session, dir, row.role, row.body)
+          const duplicate = this.one('SELECT id FROM memory WHERE fingerprint=?', key)
+          if (duplicate) {
+            if (row.pinned) this.run('UPDATE memory SET pinned=1 WHERE id=?', duplicate.id)
+            this.run('DELETE FROM memory WHERE id=?', row.id)
+          } else this.run('UPDATE memory SET project=?,fingerprint=? WHERE id=?', dir, key, row.id)
+        }
+      }
+    }
+  }
   remove(g) {
-    for (const table of ['memory', 'seen', 'mail', 'forgotten', 'cursor_paths'])
+    for (const table of ['memory', 'seen', 'mail', 'forgotten', 'cursor_paths', 'delivery'])
       this.run('DELETE FROM ' + table + ' WHERE gid=?', g.id)
     for (const a of g.members) this.run('DELETE FROM contact WHERE agent=?', a)
     this.run('DELETE FROM groups WHERE id=?', g.id)
@@ -218,11 +269,11 @@ export class Store {
     const body = clean(e.text)
     if (!body) return false
     const session = String(e.session || '').slice(0, 200)
-    const key = createHash('sha256')
-      .update(JSON.stringify([g.id, e.agent, session, dir, e.role, body]))
-      .digest('hex')
+    const key = fingerprint(g.id, e.agent, session, dir, e.role, body)
+    const cwd = directory(e.cwd)
+    if (!cwd) return false
     const result = this.run(
-      'INSERT OR IGNORE INTO memory(gid,agent,session,project,at,role,body,fingerprint,source) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE fingerprint=?)',
+      'INSERT OR IGNORE INTO memory(gid,agent,session,project,at,role,body,fingerprint,source,cwd) SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE fingerprint=?)',
       g.id,
       e.agent,
       session,
@@ -232,8 +283,10 @@ export class Store {
       body,
       key,
       source,
+      cwd,
       key,
     )
+    if (!result.changes) this.run('UPDATE memory SET cwd=? WHERE fingerprint=? AND cwd IS NULL', cwd, key)
     if (result.changes && e.agent === 'cursor' && source === 'history' && e.bucket) {
       this.run('INSERT INTO cursor_records(memory_id,bucket) VALUES(?,?)', result.lastInsertRowid, e.bucket)
     }
@@ -256,7 +309,10 @@ export class Store {
     for (const note of notes) {
       const prev = old.get(note.session)
       const dir = scope(g, note.cwd)
-      if (prev && prev.body === clean(note.text) && prev.project === dir) continue
+      if (prev && prev.body === clean(note.text) && prev.project === dir) {
+        this.run('UPDATE memory SET cwd=? WHERE id=? AND cwd IS NULL', directory(note.cwd), prev.id)
+        continue
+      }
       if (prev) this.run('DELETE FROM memory WHERE id=?', prev.id)
       if (this.record(g, note, 'auto', dir)) {
         count++
@@ -265,8 +321,8 @@ export class Store {
     }
     return count
   }
-  list({ gid, agent, query, dir, limit = 40, offset = 0, pinned = false } = {}) {
-    const where = ['1=1'],
+  list({ gid, agent, query, dir, limit = 40, offset = 0, pinned = false, requireOrigin = false } = {}) {
+    const where = [requireOrigin ? 'cwd IS NOT NULL' : '1=1'],
       args = []
     for (const [key, v] of Object.entries({ gid, agent, project: dir, pinned: pinned ? 1 : 0 })) {
       if (v) {
@@ -300,7 +356,8 @@ export class Store {
     const last = delta
       ? this.one('SELECT lastId FROM seen WHERE gid=? AND agent=? AND session=?', ...key)?.lastId || 0
       : 0
-    const condition = g.scope === 'global' ? '' : ' AND project=?'
+    const condition =
+      g.scope === 'global' ? '' : ' AND project=?' + (needsOrigin(g, dir) ? ' AND cwd IS NOT NULL' : '')
     const params = g.scope === 'global' ? [] : [dir]
     const peers = g.members.filter((a) => a !== agent)
     const blocks = []
@@ -374,6 +431,7 @@ export class Store {
         gid: g.id,
         query: args.query,
         dir: g.scope === 'global' ? '' : dir,
+        requireOrigin: needsOrigin(g, dir),
         limit: args.limit || 8,
       })
     if (tool === 'coagent_remember')
@@ -387,20 +445,22 @@ export class Store {
     if (tool === 'coagent_send') {
       check(peers.includes(args.to) && clean(args.text), '收件方不在同一互联组或消息无效')
       const result = this.run(
-        'INSERT INTO mail(gid,sender,recipient,project,body,at) VALUES(?,?,?,?,?,?)',
+        'INSERT INTO mail(gid,sender,recipient,project,body,at,cwd) VALUES(?,?,?,?,?,?,?)',
         g.id,
         agent,
         args.to,
         dir,
         clean(args.text),
         Date.now(),
+        directory(cwd),
       )
       return { id: result.lastInsertRowid, queued: true }
     }
     if (tool === 'coagent_inbox') {
       const messages = this.all(
-        'SELECT * FROM mail WHERE gid=? AND recipient=?' +
+        'SELECT id,gid,sender,recipient,project,body,at,delivered FROM mail WHERE gid=? AND recipient=?' +
           (g.scope === 'global' ? '' : ' AND project=?') +
+          (needsOrigin(g, dir) ? ' AND cwd IS NOT NULL' : '') +
           ' ORDER BY delivered,id DESC LIMIT 30',
         g.id,
         agent,
