@@ -3,12 +3,15 @@ import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { dirname, resolve, isAbsolute, relative, sep, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 
-export const agents = ['codex', 'claude', 'antigravity', 'dsh']
+export const standard = ['codex', 'claude', 'antigravity', 'dsh']
+export const agents = [...standard, 'cursor', 'opencode']
 export const names = {
   codex: 'Codex',
   claude: 'Claude Code',
   antigravity: 'Antigravity',
   dsh: 'DeepSeek Harness',
+  cursor: 'Cursor',
+  opencode: 'OpenCode',
 }
 export function check(value, reason = '参数无效') {
   if (!value) throw new Error(reason)
@@ -70,15 +73,20 @@ const schema = [
   'CREATE TABLE IF NOT EXISTS contact(agent TEXT PRIMARY KEY,at INTEGER,evt TEXT)',
   'CREATE TABLE IF NOT EXISTS mail(id INTEGER PRIMARY KEY AUTOINCREMENT,gid TEXT,sender TEXT,recipient TEXT,project TEXT,body TEXT,at INTEGER,delivered INTEGER DEFAULT 0)',
   'CREATE INDEX IF NOT EXISTS bySource ON memory(gid,agent,source)',
+  'CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY, value INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY, name TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS cursor_records(memory_id INTEGER PRIMARY KEY, bucket TEXT NOT NULL)',
+  "CREATE TRIGGER IF NOT EXISTS cursor_records_delete AFTER DELETE ON memory WHEN OLD.agent='cursor' BEGIN DELETE FROM cursor_records WHERE memory_id=OLD.id; END",
+  'CREATE TABLE IF NOT EXISTS cursor_paths(bucket TEXT PRIMARY KEY, cwd TEXT NOT NULL,gid TEXT NOT NULL)',
 ].join(';')
-export function groupConfig(input, groups) {
+export function groupConfig(input, groups, allowed = agents) {
   const old = groups.find((g) => g.id === input.id)
   check(!input.id || old, '互联组不存在')
   const { members, scope: policy } = input
   check(
     Array.isArray(members) &&
       members.length >= 2 &&
-      members.every((a) => agents.includes(a)) &&
+      members.every((a) => allowed.includes(a)) &&
       new Set(members).size === members.length,
     '至少选择两个不同的 Agent',
   )
@@ -155,6 +163,12 @@ export class Store {
   save(g) {
     const prev = this.groups().find((old) => old.id === g.id)
     if (prev) {
+      if (!g.history) this.run("DELETE FROM memory WHERE gid=? AND agent='cursor' AND source='history'", g.id)
+      if (!g.history || !g.members.includes('cursor')) this.run('DELETE FROM cursor_paths WHERE gid=?', g.id)
+      else
+        for (const binding of this.all('SELECT bucket,cwd FROM cursor_paths WHERE gid=?', g.id)) {
+          if (!scope(g, binding.cwd)) this.run('DELETE FROM cursor_paths WHERE bucket=?', binding.bucket)
+        }
       for (const a of prev.members) {
         if (!g.members.includes(a)) {
           this.run('DELETE FROM memory WHERE gid=? AND agent=?', g.id, a)
@@ -181,7 +195,7 @@ export class Store {
     this.run('INSERT OR REPLACE INTO groups(id,cfg) VALUES(?,?)', g.id, JSON.stringify(g))
   }
   remove(g) {
-    for (const table of ['memory', 'seen', 'mail', 'forgotten'])
+    for (const table of ['memory', 'seen', 'mail', 'forgotten', 'cursor_paths'])
       this.run('DELETE FROM ' + table + ' WHERE gid=?', g.id)
     for (const a of g.members) this.run('DELETE FROM contact WHERE agent=?', a)
     this.run('DELETE FROM groups WHERE id=?', g.id)
@@ -207,21 +221,23 @@ export class Store {
     const key = createHash('sha256')
       .update(JSON.stringify([g.id, e.agent, session, dir, e.role, body]))
       .digest('hex')
-    return (
-      this.run(
-        'INSERT OR IGNORE INTO memory(gid,agent,session,project,at,role,body,fingerprint,source) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE fingerprint=?)',
-        g.id,
-        e.agent,
-        session,
-        dir,
-        Math.trunc(e.at),
-        e.role,
-        body,
-        key,
-        source,
-        key,
-      ).changes > 0
+    const result = this.run(
+      'INSERT OR IGNORE INTO memory(gid,agent,session,project,at,role,body,fingerprint,source) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE fingerprint=?)',
+      g.id,
+      e.agent,
+      session,
+      dir,
+      Math.trunc(e.at),
+      e.role,
+      body,
+      key,
+      source,
+      key,
     )
+    if (result.changes && e.agent === 'cursor' && source === 'history' && e.bucket) {
+      this.run('INSERT INTO cursor_records(memory_id,bucket) VALUES(?,?)', result.lastInsertRowid, e.bucket)
+    }
+    return result.changes > 0
   }
   forget(id) {
     this.run('INSERT OR IGNORE INTO forgotten SELECT fingerprint,gid FROM memory WHERE id=?', id)

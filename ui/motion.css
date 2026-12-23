@@ -1,0 +1,277 @@
+.utilities {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.motionControl[aria-pressed='true'] {
+  color: var(--accent);
+}
+.motionControl[aria-pressed='false']::after {
+  position: absolute;
+  content: '';
+  width: 19px;
+  height: 1.5px;
+  background: currentColor;
+  transform: rotate(48deg);
+  outline: 1px solid var(--ground);
+}
+aside,
+.diagram {
+  position: relative;
+  isolation: isolate;
+}
+.diagram {
+  background: #f8fbfb;
+  overflow: hidden;
+}
+.flowField {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+.railFlow {
+  top: auto;
+  height: 46%;
+  bottom: 12%;
+}
+.circuit {
+  pointer-events: none;
+}
+.pulse,
+.wireSmall {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.narrow,
+.wireSmall {
+  display: none;
+}
+.wire {
+  transition:
+    stroke 0.28s,
+    stroke-width 0.22s;
+}
+.pulse {
+  stroke: #54d1c5;
+  stroke-dasharray: 1.2 98.8;
+  stroke-width: 4px;
+  animation: travel 2.8s linear 0.32s infinite backwards;
+}
+.linked:nth-child(even) .pulse {
+  animation-direction: reverse;
+}
+.linked:nth-child(n + 3) .pulse {
+  animation-delay: 1.45s;
+}
+.linked .selected {
+  animation: join-wire 0.45s cubic-bezier(0.36, 0, 0.16, 1);
+}
+.node {
+  transition:
+    color 0.24s,
+    border-color 0.24s,
+    background-color 0.24s;
+}
+.node.selected i {
+  animation: dot-join 0.4s ease-out;
+}
+.node .logo {
+  transition:
+    opacity 0.22s,
+    filter 0.28s;
+}
+.node.selected:hover:not(:disabled) {
+  background: #ebf7f6;
+  border-color: var(--accent);
+}
+.hub .logo {
+  animation: react 0.5s cubic-bezier(0.2, 0, 0.32, 1);
+}
+.hub::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid var(--accent);
+  animation: ripple 0.7s ease-out forwards;
+}
+.checkbox span {
+  transition:
+    border-color 0.16s,
+    background 0.16s;
+}
+.checkbox input:checked + span .lucide {
+  animation: check-in 0.33s cubic-bezier(0.15, 0.5, 0.4, 1.55);
+}
+.switch {
+  transition: background-color 0.22s;
+}
+.switch:before {
+  transition: transform 0.26s cubic-bezier(0.21, 1.5, 0.34, 1);
+}
+.primary svg {
+  transition: translate 0.2s;
+}
+.primary:hover:not(:disabled) svg {
+  translate: 3px;
+}
+dialog {
+  animation: open-dialog 0.2s ease-out;
+}
+dialog::backdrop {
+  animation: dim 0.2s ease-out;
+}
+.toast {
+  animation: open-toast 0.23s ease-out;
+}
+@keyframes ripple {
+  from {
+    transform: scale(0.9);
+    opacity: 0.66;
+  }
+  to {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+@keyframes join-wire {
+  from {
+    stroke-dasharray: 0 101;
+  }
+  to {
+    stroke-dasharray: 101 0;
+  }
+}
+@keyframes travel {
+  0% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  18%,
+  82% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+@keyframes dot-join {
+  from {
+    scale: 0.3;
+  }
+  60% {
+    scale: 1.55;
+  }
+  to {
+    scale: 1;
+  }
+}
+@keyframes react {
+  0% {
+    scale: 0.9;
+    rotate: -8deg;
+  }
+  60% {
+    scale: 1.09;
+    rotate: 3deg;
+  }
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+@keyframes check-in {
+  from {
+    scale: 0.3;
+    opacity: 0;
+  }
+  to {
+    scale: 1;
+    opacity: 1;
+  }
+}
+@keyframes open-dialog {
+  from {
+    transform: scale(0.976) translateY(6px);
+    opacity: 0;
+  }
+}
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes open-toast {
+  from {
+    translate: 0 10px;
+    opacity: 0;
+  }
+}
+@media (max-width: 580px) {
+  .node:after {
+    display: none;
+  }
+  .map > .circuit,
+  .wireSmall,
+  .narrow {
+    display: block;
+  }
+  .wire,
+  .wide {
+    display: none;
+  }
+  .wireSmall {
+    stroke-width: 1.35;
+    stroke: #c8d0d3;
+    stroke-dasharray: 4 5;
+  }
+  .wireSmall.selected {
+    stroke: var(--accent);
+    stroke-width: 1.7;
+    stroke-dasharray: none;
+  }
+  .utilities {
+    gap: 0;
+  }
+  button.refresh {
+    padding: 0 10px 0 6px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  button.refresh {
+    font-size: 0;
+    gap: 0;
+    min-width: 40px;
+  }
+  .utilities .icon {
+    width: 38px;
+  }
+}
+.paused .pulse,
+.motionOff .pulse,
+.motionOff .hub::after,
+.paused .hub::after {
+  display: none;
+}
+.motionOff *,
+.motionOff *::before,
+.motionOff *::after,
+.motionOff dialog::backdrop {
+  transition: none !important;
+  animation: none !important;
+}
+.motionOff button:active:not(:disabled) {
+  transform: none;
+}
+.motionOff .node:active:not(:disabled) {
+  transform: translate(-50%, -50%);
+}
+.motionOff .primary:hover svg {
+  translate: none;
+}

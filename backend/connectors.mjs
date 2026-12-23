@@ -303,3 +303,5 @@ export function install(agent, home, command) {
 export function uninstall(agent, home, command) {
   return manage(agent, home, command, 'remove')
 }
+
+export const hookFiles = { read, replace, parse, put, remove }

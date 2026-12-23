@@ -425,7 +425,7 @@ main {
 .node:nth-child(even) {
   left: 84%;
 }
-.node:nth-last-child(-n + 2) {
+.node:is(.pos2, .pos3) {
   top: 78.33%;
 }
 .node.selected {
@@ -466,7 +466,7 @@ main {
   gap: 14px;
   border-top: 1px solid var(--rule);
 }
-.agent:nth-child(2),
+.agent:first-child,
 .scope {
   border: 0;
 }
@@ -893,7 +893,7 @@ article p {
   .node:nth-child(even) {
     left: 77%;
   }
-  .node:nth-last-child(-n + 2) {
+  .node:is(.pos2, .pos3) {
     top: 84%;
   }
   .node img {

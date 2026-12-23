@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
+import { FlowField, Wires, useReducedMotion, tap } from './Motion'
 import {
   Network,
   Layers,
@@ -13,7 +14,8 @@ import {
   Search,
   Pin,
   Trash2,
-  Copy,
+  Bot,
+  ChevronLeft,
   RefreshCw,
   CircleCheck,
   Pause,
@@ -25,6 +27,7 @@ import {
   ChevronRight,
   PlugZap,
   RotateCcw,
+  Waves,
 } from 'lucide-react'
 import codex from '@lobehub/icons-static-svg/icons/codex-color.svg'
 import claude from '@lobehub/icons-static-svg/icons/claude-color.svg'
@@ -34,7 +37,47 @@ import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-500.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import './style.css'
-const icons = { codex, claude, antigravity, dsh }
+import './motion.css'
+import { Directory, McpGuide, CursorBindings } from './Directory'
+import './directory.css'
+import cursor from '@lobehub/icons-static-svg/icons/cursor.svg'
+import opencode from '@lobehub/icons-static-svg/icons/opencode.svg'
+import gemini from '@lobehub/icons-static-svg/icons/gemini-color.svg'
+import copilot from '@lobehub/icons-static-svg/icons/githubcopilot.svg'
+import cline from '@lobehub/icons-static-svg/icons/cline.svg'
+import kiro from '@lobehub/icons-static-svg/icons/kiro-color.svg'
+import trae from '@lobehub/icons-static-svg/icons/trae-color.svg'
+import kimi from '@lobehub/icons-static-svg/icons/kimi-color.svg'
+import qwen from '@lobehub/icons-static-svg/icons/qwen-color.svg'
+import qoder from '@lobehub/icons-static-svg/icons/qoder-color.svg'
+import codebuddy from '@lobehub/icons-static-svg/icons/codebuddy-color.svg'
+import devin from '@lobehub/icons-static-svg/icons/windsurf.svg'
+import goose from '@lobehub/icons-static-svg/icons/goose.svg'
+import amp from '@lobehub/icons-static-svg/icons/amp-color.svg'
+import vibe from '@lobehub/icons-static-svg/icons/mistral-color.svg'
+import openhands from '@lobehub/icons-static-svg/icons/openhands-color.svg'
+const icons = {
+  codex,
+  claude,
+  antigravity,
+  dsh,
+  cursor,
+  opencode,
+  gemini,
+  copilot,
+  cline,
+  kiro,
+  trae,
+  kimi,
+  qwen,
+  qoder,
+  codebuddy,
+  devin,
+  goose,
+  amp,
+  vibe,
+  openhands,
+}
 const pages = [
   ['network', 'Agent 互联', Network],
   ['memory', '共享记忆', Layers],
@@ -61,17 +104,23 @@ const groupOf = (data, a) => data.groups.find((g) => g.members.includes(a))
 const status = (c, g) =>
   g?.paused
     ? '已暂停'
-    : c.contact && c.installed
-      ? '已收到回调'
-      : c.installed
-        ? '等待回调'
-        : g && (g.live || g.inject)
-          ? '需修复配置'
-          : g
-            ? '仅导入历史'
-            : c.detected
-              ? '已检测到'
-              : '未检测到'
+    : c.contact?.evt === 'MCP'
+      ? 'MCP 已调用'
+      : !c.native
+        ? g
+          ? '待验证 MCP'
+          : 'MCP 工具'
+        : c.contact && c.installed
+          ? '已收到回调'
+          : c.installed
+            ? '等待回调'
+            : g && (g.live || g.inject)
+              ? '需修复配置'
+              : g
+                ? '仅导入历史'
+                : c.detected
+                  ? '已检测到'
+                  : '未检测到'
 const blank = (data) => ({
   name: data.groups.length ? '互联组 ' + (data.groups.length + 1) : '默认互联组',
   members: data.clients
@@ -92,6 +141,8 @@ const titles = {
   inject: ['自动加载上下文', '打开新会话时，获取同组其他成员的记忆'],
 }
 function Logo({ id, size = 28 }) {
+  if (id && !icons[id])
+    return <Bot className="logo" aria-hidden="true" style={{ width: size, height: size }} />
   return <img className="logo" alt="" width={size} height={size} src={icons[id] || '/mark.svg'} />
 }
 function Dialog({ title, children, close, foot }) {
@@ -121,6 +172,7 @@ function Dialog({ title, children, close, foot }) {
   )
 }
 function App() {
+  const reduced = useReducedMotion()
   const [data, put] = useState(),
     [page, setPage] = useState('network'),
     [draft, setDraft] = useState(),
@@ -220,27 +272,70 @@ function App() {
       await refresh()
       toast('已重新检测，正在核对已授权的历史记录')
     })
+  const addClient = () =>
+    show({
+      title: '添加 Agent',
+      body: (
+        <Directory
+          api={api}
+          Logo={Logo}
+          add={async (p) => {
+            const item = await api('addClient', p)
+            await refresh()
+            change({ members: [...draft.members, item.id] })
+            close()
+            go('network')
+            toast('已勾选 ' + item.name + '，保存互联组后生效')
+          }}
+        />
+      ),
+    })
+  const removeClient = (c) =>
+    show({
+      title: '从列表移除 ' + c.name + '？',
+      body: '只移除 CoAgent 中的身份。请在客户端手动删除已复制的 MCP 条目。',
+      confirm: '确认移除',
+      danger: true,
+      ok: async () => {
+        await api('removeClient', { id: c.id })
+        if (draft.members.includes(c.id))
+          setDraft({ ...draft, members: draft.members.filter((id) => id !== c.id) })
+        if (filter.agent === c.id) filterSet({ ...filter, agent: '' })
+        await refresh()
+        toast('已移除 ' + c.name)
+      },
+    })
+  const autoClients = d.clients.filter((c) => c.native && draft.members.includes(c.id))
   const confirmSave = () =>
     show({
       title: active ? '保存互联设置' : '建立互联组',
       body: (
         <>
           <p>
-            <b>{draft.members.map((a) => d.clients.find((c) => c.id === a).name).join('、')}</b> 将按「
+            <b>{draft.members.map((a) => d.clients.find((c) => c.id === a)?.name || a).join('、')}</b> 将按「
             {scopes[draft.scope]}」共享。{draft.scope === 'global' && '成员可跨项目读取记忆。'}
           </p>
           <p>
-            {draft.history ? '将导入可读取的历史提问和回复。' : '关闭历史导入会清除已导入的旧历史。'}
+            {autoClients.length > 0 &&
+              (draft.history ? '将导入可读取的历史提问和回复。' : '关闭历史导入会清除已导入的旧历史。')}
             {draft.history && draft.members.includes('claude')
               ? '包括可确定项目归属的 Claude 自动记忆文件。'
               : ''}
             {draft.scope === 'project' && '各项目分别建立本地索引，跨端只共享当前项目。'}
-            {draft.live || draft.inject ? '将备份并更新下列客户端配置。部分客户端还需审核钩子。' : ''}
+            {autoClients.length > 0 && (draft.live || draft.inject)
+              ? '将更新下列客户端配置。部分客户端还需审核钩子。'
+              : ''}
           </p>
-          {(draft.live || draft.inject) &&
-            d.clients
-              .filter((c) => draft.members.includes(c.id))
-              .map((c) => <code key={c.id}>{c.path}</code>)}
+          {(draft.live || draft.inject) && autoClients.map((c) => <code key={c.id}>{c.path}</code>)}
+          {draft.members.length > autoClients.length && (
+            <p>
+              仅支持 MCP
+              的成员需在「连接检查」复制配置到客户端。它们只能主动读写记忆和留言，自动同步选项仅适用于支持的成员。
+            </p>
+          )}
+          {draft.history && draft.members.includes('cursor') && (
+            <p>导入 Cursor 旧记录前，需在「连接检查」绑定历史目录。</p>
+          )}
           {active && <p>移出成员会清除它在组内的索引。更换范围时，超出范围的记忆会被清除。</p>}
           <p>
             索引保存在本机。注入的内容可能随提问发送到接收方的模型服务。自动遮盖密钥无法保证过滤所有敏感信息。
@@ -260,9 +355,12 @@ function App() {
           title: '已保存互联设置',
           body: (
             <>
-              <p>重新打开客户端并开始新会话。可在「连接检查」确认是否收到实际回调。</p>
+              <p>在「连接检查」完成授权和配置，再重开客户端并开始新会话，检查是否收到回调。</p>
+              {draft.history && draft.members.includes('cursor') && (
+                <p>在 Cursor 一栏点击「绑定历史目录」，选择要导入的项目。</p>
+              )}
               {d.clients
-                .filter((c) => draft.members.includes(c.id) && (draft.live || draft.inject))
+                .filter((c) => draft.members.includes(c.id) && (!c.native || draft.live || draft.inject))
                 .map((c) => (
                   <p key={c.id}>
                     <b>{c.name}</b>　{c.notice}
@@ -296,10 +394,28 @@ function App() {
       setDraft(updated.groups.find((g) => g.id === active.id))
       toast(active.paused ? '已恢复互联' : '已暂停同步与读取')
     })
-  const editor = { active, d, draft, dirty, change, select, remove, pause, confirmSave, busy }
-  const other = { d, run, show, go, refresh, toast, query, search, filter, filterSet, busy }
+  const motion = !reduced && d.motion
+  const editor = {
+    active,
+    d,
+    draft,
+    dirty,
+    change,
+    select,
+    remove,
+    pause,
+    confirmSave,
+    busy,
+    motion,
+    addClient,
+  }
+  const other = { d, run, show, go, refresh, toast, query, search, filter, filterSet, busy, removeClient }
   return (
-    <div className={'app ' + (nav ? 'mobileOpen' : '')}>
+    <div
+      className={'app ' + (nav ? 'mobileOpen ' : '') + (motion ? '' : 'motionOff')}
+      onPointerDownCapture={tap}
+      onKeyDownCapture={tap}
+    >
       <div className="brand">
         <Logo size={34} />
         CoAgent
@@ -323,13 +439,32 @@ function App() {
           <Search />
           搜索记忆<kbd>Ctrl K</kbd>
         </button>
-        <button className="refresh" disabled={d.sync.running || busy} onClick={doScan}>
-          <RefreshCw className={d.sync.running ? 'spin' : ''} />
-          {d.sync.running ? '同步中' : '重新检测'}
-        </button>
+        <div className="utilities">
+          <button
+            className="icon motionControl"
+            disabled={reduced || busy}
+            title={reduced ? '已跟随系统减少动态效果' : motion ? '关闭动效' : '开启动效'}
+            aria-label={motion ? '关闭动效' : '开启动效'}
+            aria-pressed={!!motion}
+            onClick={() =>
+              run(async () => {
+                await api('motion', { enabled: !motion })
+                await refresh()
+                toast(motion ? '已关闭动效' : '已开启动效')
+              })
+            }
+          >
+            <Waves />
+          </button>
+          <button className="refresh" disabled={d.sync.running || busy} onClick={doScan}>
+            <RefreshCw className={d.sync.running ? 'spin' : ''} />
+            {d.sync.running ? '同步中' : '重新检测'}
+          </button>
+        </div>
       </header>
       {nav && <button className="scrim" aria-label="关闭导航" onClick={() => toggleNav(false)} />}
       <aside>
+        <FlowField rail running={motion} />
         <nav>
           {pages.slice(0, 3).map(([id, label, I]) => (
             <button className={page === id ? 'here' : ''} key={id} onClick={() => go(id)}>
@@ -372,7 +507,7 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.1.0</small>
+            <small>v0.2.0</small>
           </div>
         </div>
       </aside>
@@ -429,8 +564,35 @@ function App() {
   )
 }
 
-function Builder({ active, d, draft, dirty, change, select, remove, pause, confirmSave, busy }) {
+function Builder({
+  active,
+  d,
+  draft,
+  dirty,
+  change,
+  select,
+  remove,
+  pause,
+  confirmSave,
+  busy,
+  motion,
+  addClient,
+}) {
   const [renaming, rename] = useState(false)
+  const [mapPage, setMapPage] = useState(0)
+  const pages = Math.ceil(d.clients.length / 6)
+  const size = Math.ceil(d.clients.length / pages)
+  const current = Math.min(mapPage, pages - 1)
+  const visible = d.clients.slice(current * size, (current + 1) * size)
+  const list = useRef(),
+    previous = useRef(d.clients.length)
+  useEffect(() => {
+    if (previous.current < d.clients.length) {
+      setMapPage(pages - 1)
+      list.current.scrollTop = list.current.scrollHeight
+    }
+    previous.current = d.clients.length
+  }, [d.clients.length, pages])
   const chosen = (a) => draft.members.includes(a)
   const blocked = (a) => {
     const g = groupOf(d, a)
@@ -439,15 +601,20 @@ function Builder({ active, d, draft, dirty, change, select, remove, pause, confi
   const toggle = (a) =>
     change({ members: chosen(a) ? draft.members.filter((x) => x !== a) : [...draft.members, a] })
   const count = draft.members.length
+  const onlyMcp = count > 0 && !d.clients.some((c) => chosen(c.id) && c.native)
   const valid = count >= 2 && draft.name.trim() && (draft.scope !== 'custom' || rootText(draft).trim())
   return (
     <>
       <div className="title">
         <div>
           <h1>Agent 互联</h1>
-          <p>勾选需要互通的 Agent，在新会话中自动接续工作。</p>
+          <p>勾选需要互通的 Agent，在同一组内共享项目记忆。</p>
         </div>
         <div className="actions">
+          <button disabled={busy} onClick={addClient}>
+            <Plus />
+            添加 Agent
+          </button>
           {active && !dirty && (
             <button disabled={busy} onClick={pause}>
               {active.paused ? <Play /> : <Pause />}
@@ -467,6 +634,7 @@ function Builder({ active, d, draft, dirty, change, select, remove, pause, confi
         </div>
       </div>
       <section className="panel diagram">
+        <FlowField running={motion && !draft.paused} />
         <div className="row">
           <div className="name">
             {renaming ? (
@@ -489,34 +657,51 @@ function Builder({ active, d, draft, dirty, change, select, remove, pause, confi
             )}
             <small className="chip">{!active || dirty ? '预览' : active.paused ? '已暂停' : '已配置'}</small>
           </div>
-          <small>
-            {count} / {d.clients.length} 个成员
-          </small>
+          <div className="mapTools">
+            <small>
+              {count} / {d.clients.length} 个成员
+            </small>
+            {pages > 1 && (
+              <div className="mapNav">
+                <button
+                  className="icon"
+                  aria-label="上一页成员"
+                  disabled={!current}
+                  onClick={() => setMapPage(current - 1)}
+                >
+                  <ChevronLeft />
+                </button>
+                <small>
+                  {current + 1} / {pages}
+                </small>
+                <button
+                  className="icon"
+                  aria-label="下一页成员"
+                  disabled={current + 1 === pages}
+                  onClick={() => setMapPage(current + 1)}
+                >
+                  <ChevronRight />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
         <div className={'map ' + (draft.paused ? 'paused' : '')}>
-          <svg viewBox="0 0 1000 180" preserveAspectRatio="none" aria-hidden="true">
-            {[
-              'M190 39 H308 C390 39 365 90 450 90 H500',
-              'M810 39 H692 C610 39 635 90 550 90 H500',
-              'M190 141 H308 C390 141 365 90 450 90 H500',
-              'M810 141 H692 C610 141 635 90 550 90 H500',
-            ].map((path, i) => (
-              <path key={i} d={path} className={chosen(d.clients[i].id) ? 'wire selected' : 'wire'} />
-            ))}
-          </svg>
-          <div className="hub">
+          <Wires members={draft.members} clients={visible} />
+          <div className="hub" key={draft.members.join()}>
             <Logo size={44} />
           </div>
-          {d.clients.map(({ id, name }) => (
+          {visible.map(({ id, name }, i) => (
             <button
               key={id}
-              className={'node ' + (chosen(id) ? 'selected' : '')}
+              title={name}
+              className={'node pos' + i + ' ' + (chosen(id) ? 'selected' : '')}
               onClick={() => toggle(id)}
               aria-pressed={chosen(id)}
               disabled={!!blocked(id)}
             >
               <Logo id={id} size={23} />
-              {id === 'dsh' ? 'DSH' : name}
+              <span>{id === 'dsh' ? 'DSH' : name}</span>
               <i />
             </button>
           ))}
@@ -536,29 +721,34 @@ function Builder({ active, d, draft, dirty, change, select, remove, pause, confi
               {count === d.clients.filter((c) => !blocked(c.id)).length ? '取消全选' : '全选'}
             </button>
           </div>
-          {d.clients.map((c) => (
-            <label key={c.id} className={'agent ' + (blocked(c.id) ? 'blocked' : '')}>
-              <Logo id={c.id} size={30} />
-              <span className="agentid">
-                <b>{c.name}</b>
-                <small>
-                  {blocked(c.id) ? '所属组 · ' + blocked(c.id).name : status(c, groupOf(d, c.id))}
-                </small>
-              </span>
-              <span className="checkbox">
-                <input
-                  type="checkbox"
-                  disabled={!!blocked(c.id)}
-                  checked={chosen(c.id)}
-                  aria-label={c.name}
-                  onChange={() => toggle(c.id)}
-                />
-                <span>
-                  <Check />
+          <div className="memberList" ref={list}>
+            {d.clients.map((c) => (
+              <label key={c.id} className={'agent ' + (blocked(c.id) ? 'blocked' : '')}>
+                <Logo id={c.id} size={30} />
+                <span className="agentid">
+                  <b>{c.name}</b>
+                  <small>
+                    {blocked(c.id) ? '所属组 · ' + blocked(c.id).name : status(c, groupOf(d, c.id))}
+                  </small>
                 </span>
-              </span>
-            </label>
-          ))}
+                <span className="checkbox">
+                  <input
+                    type="checkbox"
+                    disabled={!!blocked(c.id)}
+                    checked={chosen(c.id)}
+                    aria-label={c.name}
+                    onChange={() => toggle(c.id)}
+                  />
+                  <span>
+                    <Check />
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {d.clients.some((c) => !c.native && chosen(c.id)) && (
+            <small className="toolHint">MCP 成员需在「连接检查」配置后主动调用工具。</small>
+          )}
         </section>
         <section className="panel">
           <div className="row">
@@ -587,21 +777,32 @@ function Builder({ active, d, draft, dirty, change, select, remove, pause, confi
               onChange={(e) => change({ roots: e.target.value.split('\n') })}
             />
           )}
-          {Object.entries(titles).map(([key, [label, desc]]) => (
-            <label className="option" key={key}>
-              <span>
-                <b>{label}</b>
-                <small>{desc}</small>
-              </span>
-              <input
-                role="switch"
-                className="switch"
-                type="checkbox"
-                checked={draft[key]}
-                onChange={(e) => change({ [key]: e.target.checked })}
-              />
-            </label>
-          ))}
+          {onlyMcp ? (
+            <div className="toolOnly">
+              <PlugZap />
+              <b>通过 MCP 工具互联</b>
+              <p>
+                当前成员可以主动搜索、写入记忆和留言。保存后在「连接检查」打开各自的 MCP
+                配置，按提示在客户端启用。
+              </p>
+            </div>
+          ) : (
+            Object.entries(titles).map(([key, [label, desc]]) => (
+              <label className="option" key={key}>
+                <span>
+                  <b>{label}</b>
+                  <small>{desc}</small>
+                </span>
+                <input
+                  role="switch"
+                  className="switch"
+                  type="checkbox"
+                  checked={draft[key]}
+                  onChange={(e) => change({ [key]: e.target.checked })}
+                />
+              </label>
+            ))
+          )}
         </section>
       </div>
       <div className="footnote">
@@ -746,7 +947,7 @@ function Memory({ d, run, show, refresh, toast, filter, filterSet, query, search
         <article key={m.id}>
           <Logo id={m.agent} size={24} />
           <div>
-            <b>{d.clients.find((c) => c.id === m.agent).name}</b>{' '}
+            <b>{d.clients.find((c) => c.id === m.agent)?.name || m.agent}</b>{' '}
             <small>
               {' '}
               · {m.role === 'user' ? '用户' : m.role === 'note' ? '笔记' : '助手'} · {sources[m.source]} ·{' '}
@@ -869,7 +1070,7 @@ function Paths({ d }) {
     </datalist>
   )
 }
-function Health({ d, run, show, refresh, toast }) {
+function Health({ d, run, show, refresh, removeClient }) {
   const [path, set] = useState('')
   const preview = (c) =>
     run(async () => {
@@ -884,22 +1085,9 @@ function Health({ d, run, show, refresh, toast }) {
       })
     })
   const mcp = (c) =>
-    run(async () => {
-      const { text } = await api('mcp', { agent: c.id })
-      show({
-        title: c.name + ' · 可选 MCP 工具',
-        body: (
-          <>
-            <p>仅在需要主动搜索、添加记忆或留言时配置。在私有配置中使用，不要提交包含本机路径的文件。</p>
-            <pre>{text}</pre>
-            <button onClick={() => navigator.clipboard.writeText(text).then(() => toast('已复制配置说明'))}>
-              <Copy />
-              复制说明
-            </button>
-          </>
-        ),
-      })
-    })
+    show({ title: c.name + ' · MCP 配置', body: <McpGuide api={api} client={c} initial={path.trim()} /> })
+  const bind = () =>
+    show({ title: '绑定 Cursor 历史目录', body: <CursorBindings api={api} refresh={refresh} /> })
   return (
     <>
       <div className="title">
@@ -928,7 +1116,9 @@ function Health({ d, run, show, refresh, toast }) {
             <div className="healthname">
               <Logo id={c.id} />
               <h2>{c.name}</h2>
-              <small className={'chip ' + (c.contact && c.installed && !g?.paused ? 'good' : '')}>
+              <small
+                className={'chip ' + (c.contact && (c.installed || !c.native) && !g?.paused ? 'good' : '')}
+              >
                 {status(c, g)}
               </small>
             </div>
@@ -939,13 +1129,19 @@ function Health({ d, run, show, refresh, toast }) {
               <small>
                 {c.contact ? '最近回调 ' + c.contact.evt + ' · ' + time(c.contact.at) : '未收到回调'}
               </small>
-              <code>{c.path}</code>
-              {(g || c.installed || c.invalid) && <p>{c.notice}</p>}
+              {c.path && <code>{c.path}</code>}
+              {(g || c.installed || c.invalid || !c.native) && <p>{c.notice}</p>}
               <div className="actions">
-                <button disabled={!g || !path || g.paused} onClick={() => preview(c)}>
-                  预览上下文
-                </button>
+                {c.native && (
+                  <button disabled={!g || !path || g.paused || !g.inject} onClick={() => preview(c)}>
+                    预览上下文
+                  </button>
+                )}
+                {c.id === 'cursor' && g?.history && !g.paused && <button onClick={bind}>绑定历史目录</button>}
                 <button onClick={() => mcp(c)}>MCP 配置</button>
+                {c.removable && !g && !c.installed && (
+                  <button onClick={() => removeClient(c)}>移除成员</button>
+                )}
                 {!g && c.installed && (
                   <button
                     onClick={() =>
@@ -987,6 +1183,10 @@ function Help({ d }) {
         [
           '第一次连接',
           '在「Agent 互联」勾选成员和共享范围，点击「建立互联」并核对即将修改的文件。默认只在相同 Git 根目录或工作目录间共享，但会在本机索引所有可识别的项目。只允许部分目录时选「指定目录」。',
+        ],
+        [
+          '添加其他 Agent',
+          '点「添加 Agent」搜索预设，或给自定义 MCP 客户端命名，再保存互联组。Cursor 需绑定旧记录目录，OpenCode 需重启以加载本地插件。标有 MCP 工具的成员需要到「连接检查」复制配置，在客户端启用并调用 coagent_peers。要删除新增的成员，先移出互联组，再到「连接检查」点「移除成员」。',
         ],
         [
           '验证自动交接',

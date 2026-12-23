@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { spawn } from 'node:child_process'
 import { Store } from './store.mjs'
 import { handleHook } from './hook.mjs'
-const [mode = 'open', agent, dbPath, homePath] = process.argv.slice(2)
+const [mode = 'open', agent, dbPath, homePath, workspace] = process.argv.slice(2)
 const home = resolve(homePath || process.env.COAGENT_HOME || homedir())
 const data = resolve(dbPath || process.env.COAGENT_DATA || join(home, '.coagent'))
 if (mode === 'hook') {
@@ -22,7 +22,11 @@ if (mode === 'hook') {
         .replace(/^\uFEFF/, ''),
     )
     store = new Store(data)
-    const out = handleHook(store, agent, input)
+    const out =
+      agent === 'cursor'
+        ? (await import('./cursor.mjs')).cursorHook(store, agent, input) ||
+          (input.hook_event_name === 'beforeSubmitPrompt' ? { continue: true } : undefined)
+        : handleHook(store, agent, input)
     if (out || agent === 'codex' || agent === 'dsh') process.stdout.write(JSON.stringify(out || {}))
   } catch {
     /* Empty stdout means no context. */
@@ -33,7 +37,14 @@ if (mode === 'hook') {
   const { runMcp } = await import('./mcp.mjs')
   const store = new Store(data)
   try {
-    await runMcp({ call: (name, args) => store.tx(() => store.tool(agent, process.cwd(), name, args)) })
+    await runMcp({
+      call: (name, args) =>
+        store.tx(() => {
+          const result = store.tool(agent, workspace || process.cwd(), name, args)
+          store.run('INSERT OR REPLACE INTO contact(agent,at,evt) VALUES(?,?,?)', agent, Date.now(), 'MCP')
+          return result
+        }),
+    })
   } finally {
     store.close()
   }

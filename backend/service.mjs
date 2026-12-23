@@ -1,10 +1,18 @@
-import { existsSync, statSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
-import { homedir } from 'node:os'
+import { statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { agents, names, check, Store, groupConfig, scope } from './store.mjs'
-import { readHistory, historyRoots } from './history.mjs'
-import * as hooks from './connectors.mjs'
+import { agents, standard, names, check, Store, groupConfig, scope, directory } from './store.mjs'
+import { readHistory } from './history.mjs'
+import {
+  installed as clientsFor,
+  detect,
+  register,
+  unregister,
+  config,
+  directoryList,
+  extensionConfig,
+} from './registry.mjs'
+import { openCodeHistory } from './opencode.mjs'
+import { cursorBuckets, bindCursor, cursorHistory } from './cursor-history.mjs'
 import { mcpConfig } from './mcp-config.mjs'
 
 export function cli(data, home, agent, mode) {
@@ -26,14 +34,6 @@ export function hookCommand(data, home, agent) {
     })
     .join(' ')
 }
-function detected(home, agent) {
-  if (historyRoots(agent, home).some(existsSync)) return true
-  if (home !== homedir()) return false
-  const bin = { codex: 'codex', claude: 'claude', antigravity: 'agy', dsh: 'dsh' }[agent]
-  return (process.env.PATH || '')
-    .split(delimiter)
-    .some((p) => ['', '.exe', '.cmd'].some((s) => existsSync(join(p, bin + s))))
-}
 export class Service {
   constructor(data, home) {
     this.data = data
@@ -50,18 +50,25 @@ export class Service {
     const { store: s, home } = this
     const groups = s.groups()
     const counts = s.all('SELECT agent,count(*) AS n FROM memory GROUP BY agent')
-    const clients = agents.map((id) => {
+    const clients = clientsFor(s).map((client) => {
+      const { id } = client
+      const native = agents.includes(id)
       let status
       try {
-        status = hooks.inspect(id, home, this.command(id))
+        status = native
+          ? config('inspect', id, home, this.command(id))
+          : { installed: false, notice: client.hint }
       } catch (e) {
         status = { installed: false, notice: e.message, invalid: true }
       }
       const contact = s.one('SELECT at,evt FROM contact WHERE agent=?', id)
       return {
         id,
-        name: names[id],
-        detected: detected(home, id),
+        name: client.name,
+        native,
+        removable: !standard.includes(id),
+        url: client.url,
+        detected: detect(home, client),
         count: counts.find((r) => r.agent === id)?.n || 0,
         ...status,
         contact,
@@ -70,6 +77,7 @@ export class Service {
     return {
       groups,
       clients,
+      motion: s.one("SELECT value FROM preferences WHERE key='motion'")?.value !== 0,
       sync: this.sync,
       data: this.data,
       projects: s.all(
@@ -83,18 +91,24 @@ export class Service {
     const groups = s.groups(),
       old = groups.find((g) => g.id === input.id)
     if (remove) check(old, '互联组不存在')
-    const next = remove ? null : groupConfig(input, groups)
+    const next = remove
+      ? null
+      : groupConfig(
+          input,
+          groups,
+          clientsFor(s).map((c) => c.id),
+        )
     if (next)
       for (const r of next.roots)
         check(statSync(r, { throwIfNoEntry: false })?.isDirectory(), '指定的项目目录不存在')
-    const activate = next && (next.live || next.inject) ? next.members : []
+    const activate = next && (next.live || next.inject) ? next.members.filter((a) => agents.includes(a)) : []
     const installed = [],
       warnings = []
     try {
       for (const a of activate) {
         const cmd = this.command(a)
-        const exists = hooks.inspect(a, home, cmd).installed
-        const result = hooks.install(a, home, cmd)
+        const exists = config('inspect', a, home, cmd).installed
+        const result = config('install', a, home, cmd)
         check(result.installed, names[a] + ' 配置失败')
         if (!exists) installed.push(a)
       }
@@ -102,16 +116,16 @@ export class Service {
     } catch (e) {
       for (const a of installed)
         try {
-          hooks.uninstall(a, home, this.command(a))
+          config('remove', a, home, this.command(a))
         } catch {
           warnings.push(names[a])
         }
       throw Error(e.message + (warnings.length ? '；未能移除配置 ' + warnings.join('、') : ''))
     }
     for (const a of old?.members || [])
-      if (!activate.includes(a)) {
+      if (agents.includes(a) && !activate.includes(a)) {
         try {
-          hooks.uninstall(a, home, this.command(a))
+          config('remove', a, home, this.command(a))
         } catch (e) {
           warnings.push(names[a] + ' 已停止共享，但移除配置失败。' + e.message)
         }
@@ -137,6 +151,7 @@ export class Service {
         if (g.paused || !(g.live || g.history)) continue
         for (const agent of g.members) {
           if (epoch !== this.epoch) return
+          if (!agents.includes(agent)) continue
           const first = !this.cursors.has(agent)
           if (!first && !g.live) continue
           if (first) this.cursors.set(agent, new Map())
@@ -177,12 +192,19 @@ export class Service {
               progress.count += store.tx(() => store.updateClaudeNotes(g, notes))
               this.notesChecked = Date.now()
             }
-            for await (const e of readHistory(agent, this.home, {
+            const opts = {
               since: g.since[agent],
               onIssue: issue,
               cursors,
               filterCwd: (cwd) => !!resolve(cwd),
-            })) {
+            }
+            const stream =
+              agent === 'opencode'
+                ? openCodeHistory(this.home, opts)
+                : agent === 'cursor'
+                  ? cursorHistory(store, g, this.home, opts)
+                  : readHistory(agent, this.home, opts)
+            for await (const e of stream) {
               if (epoch !== this.epoch) return
               if (e.agent !== agent) continue
               batch.push(e)
@@ -212,6 +234,28 @@ export class Service {
   api(action, p = {}) {
     const s = this.store
     switch (action) {
+      case 'catalog':
+        return { items: directoryList(s, this.home) }
+      case 'addClient':
+        return s.tx(() => register(s, p))
+      case 'removeClient': {
+        if (agents.includes(p.id))
+          check(!config('inspect', p.id, this.home, this.command(p.id)).installed, '请先移除互联配置')
+        return s.tx(() => unregister(s, p.id))
+      }
+      case 'buckets':
+        return cursorBuckets(s, this.home)
+      case 'bind': {
+        s.tx(() => bindCursor(s, this.home, p))
+        this.epoch++
+        this.cursors.clear()
+        void this.scan()
+        return {}
+      }
+      case 'motion':
+        check(typeof p.enabled === 'boolean')
+        s.run("INSERT OR REPLACE INTO preferences(key,value) VALUES('motion',?)", Number(p.enabled))
+        return {}
       case 'state':
         return this.state()
       case 'save':
@@ -232,7 +276,7 @@ export class Service {
           agents.includes(p.agent) && !s.groups().some((g) => g.members.includes(p.agent)),
           '请先解除该 Agent 的互联',
         )
-        return hooks.uninstall(p.agent, this.home, this.command(p.agent))
+        return config('remove', p.agent, this.home, this.command(p.agent))
       }
       case 'scan':
         void this.scan(true)
@@ -261,9 +305,19 @@ export class Service {
       case 'preview':
         return { text: s.context(p.agent, p.cwd, 'preview', { preview: true }) }
       case 'mcp': {
-        check(agents.includes(p.agent), '未识别的 Agent')
+        const client = clientsFor(s).find((c) => c.id === p.agent)
+        check(client, '未识别的 Agent')
         const [exe, ...args] = cli(this.data, this.home, p.agent, 'mcp')
-        return { text: mcpConfig(p.agent, exe, args) }
+        if (p.cwd) {
+          const dir = directory(p.cwd)
+          check(dir && statSync(dir, { throwIfNoEntry: false })?.isDirectory(), '请提供存在的项目绝对路径')
+          args.push(dir)
+        }
+        return {
+          text: standard.includes(p.agent)
+            ? mcpConfig(p.agent, exe, args)
+            : extensionConfig(client, exe, args),
+        }
       }
       default:
         throw Error('未知操作')

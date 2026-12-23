@@ -1,6 +1,6 @@
 {
   "name": "coagent-local",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -14,6 +14,7 @@
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
     "dev": "npm run build && npm start",
     "package:win": "npm run build && node scripts/package.mjs",
+    "test:motion": "node --disable-warning=ExperimentalWarning scripts/motion-smoke.mjs",
     "test:ui": "node --disable-warning=ExperimentalWarning scripts/ui-smoke.mjs",
     "test:clients": "node --disable-warning=ExperimentalWarning scripts/clients-smoke.mjs"
   },

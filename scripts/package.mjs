@@ -192,6 +192,8 @@ function publishLocal() {
 try {
   copyFileSync(join(root, 'LICENSE'), output('LICENSE'))
   copyFileSync(join(root, 'docs/network.png'), output('docs/network.png'))
+  copyFileSync(join(root, 'docs/AGENTS.md'), output('docs/AGENTS.md'))
+  copyFileSync(join(root, 'docs/directory.png'), output('docs/directory.png'))
   const readme = readFileSync(join(root, 'README.md'), 'utf8')
     .replaceAll('(docs/THIRD_PARTY.md)', '(THIRD_PARTY.md)')
     .replace(/\(https:\/\/raw\.githubusercontent\.com\/[^)]+\/docs\/network\.png\)/g, '(docs/network.png)')

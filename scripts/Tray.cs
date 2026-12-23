@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("CoAgent")]
 [assembly: AssemblyProduct("CoAgent")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 
 internal sealed class Tray : ApplicationContext
 {
@@ -155,7 +155,7 @@ internal sealed class Tray : ApplicationContext
             {
                 browser.Refresh();
                 var handle = browser.MainWindowHandle;
-                if (handle != IntPtr.Zero)
+                if (handle != IntPtr.Zero && browser.MainWindowTitle == "CoAgent · 本机互联")
                 {
                     if (IsIconic(handle)) ShowWindowAsync(handle, 9); // SW_RESTORE
                     SetForegroundWindow(handle);
@@ -168,9 +168,9 @@ internal sealed class Tray : ApplicationContext
             if (edge != null)
             {
                 string profile = Path.Combine(Environment.GetFolderPath(
-                    Environment.SpecialFolder.LocalApplicationData), "CoAgent", "Edge");
+                    Environment.SpecialFolder.LocalApplicationData), "CoAgent", "Window");
                 var next = Process.Start(new ProcessStartInfo(edge,
-                    "--no-first-run --no-default-browser-check --disable-background-mode " +
+                    "--no-first-run --no-default-browser-check --disable-extensions --disable-sync --disable-background-mode " +
                     "--user-data-dir=\"" + profile + "\" --app=\"" + url + "\"") { UseShellExecute = false });
                 // Edge can hand a new window to a running process for this profile.
                 if (browser != null && !browser.HasExited) next.Dispose();
@@ -238,7 +238,7 @@ internal sealed class Tray : ApplicationContext
         opened.Reset();
         if (browser != null)
         {
-            try { if (!browser.HasExited) browser.CloseMainWindow(); }
+            try { if (!browser.HasExited && browser.MainWindowTitle == "CoAgent · 本机互联") browser.CloseMainWindow(); }
             catch (InvalidOperationException) { }
             browser.Dispose();
             browser = null;

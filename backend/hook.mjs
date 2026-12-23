@@ -1,6 +1,13 @@
 import { agents, scope } from './store.mjs'
 export function handleHook(store, agent, input) {
   if (!agents.includes(agent) || !input) return
+  if (
+    agent === 'claude' &&
+    (input.cursor_version ||
+      input.workspace_roots ||
+      (process.env.CURSOR_VERSION && process.env.CURSOR_PROJECT_DIR))
+  )
+    return
   const google = agent === 'antigravity'
   const evt = google ? input.hookEventName : input.hook_event_name
   const session = google ? input.conversationId : input.session_id

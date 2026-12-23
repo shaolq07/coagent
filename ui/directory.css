@@ -1,0 +1,252 @@
+.node span,
+.memberList b,
+.name .plain {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node span {
+  min-width: 0;
+}
+.node .logo,
+.node i,
+.entry .logo,
+.memberList .logo {
+  flex-shrink: 0;
+}
+.node {
+  max-width: 30%;
+}
+.map:has(.pos4) {
+  height: 240px;
+}
+.map .node:is(.pos4, .pos5) {
+  top: 50%;
+}
+.mapTools,
+.mapNav,
+.entryMeta,
+.manual {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mapTools small,
+.entryMeta small {
+  white-space: nowrap;
+}
+.mapNav button.icon {
+  width: 28px;
+  min-height: 28px;
+  height: 28px;
+}
+.mapTools,
+.health .actions {
+  flex-wrap: wrap;
+}
+.mapTools {
+  justify-content: end;
+}
+.name,
+.healthname {
+  min-width: 0;
+}
+.healthname h2,
+.dialogcontent h2,
+dialog h2 {
+  overflow-wrap: anywhere;
+}
+.toolOnly {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0;
+}
+.toolOnly svg {
+  color: var(--accent);
+}
+.memberList {
+  max-height: 330px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.memberList:has(.agent:nth-child(5)) .agent {
+  min-height: 55px;
+}
+.memberList:has(.agent:nth-child(7)) {
+  padding-right: 8px;
+}
+.toast {
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  .memberList {
+    max-height: 402px;
+  }
+  .memberList:has(.agent:nth-child(5)) .agent {
+    min-height: 67px;
+  }
+}
+.toolHint {
+  display: block;
+  margin-top: 10px;
+}
+dialog:has(.directory) {
+  width: min(590px, 94%);
+}
+.dialogcontent,
+.entry {
+  grid-template-columns: minmax(0, 1fr);
+}
+.directory,
+.directory form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.directory form {
+  padding: 8px 0 16px;
+}
+.directory form button {
+  justify-self: end;
+}
+.modes {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--ground);
+  border-radius: 9px;
+}
+.modes button {
+  background: none;
+  flex: 1;
+  border-color: transparent;
+  min-height: 33px;
+  color: var(--muted);
+}
+.modes button[aria-pressed='true'] {
+  background: white;
+  color: var(--text);
+  border-color: var(--border);
+}
+.directorySearch {
+  position: relative;
+}
+.directorySearch svg {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  color: var(--muted);
+}
+.directorySearch input {
+  padding-left: 38px;
+}
+.directoryList {
+  max-height: min(45dvh, 420px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.directoryList > p {
+  padding: 20px 0;
+}
+.entry {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 8px 14px 2px;
+}
+.entry + .entry {
+  border-top: 1px solid var(--rule);
+}
+.entry b {
+  font-size: 15px;
+}
+.entry .hint {
+  display: block;
+  margin-top: 5px;
+}
+.entryMeta {
+  margin-top: 6px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.manual {
+  width: fit-content;
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+  gap: 4px;
+}
+.manual:hover {
+  text-decoration: underline;
+}
+.manual svg.lucide {
+  height: 13px;
+  width: 13px;
+}
+.found {
+  display: inline-block;
+  color: var(--positive);
+  margin-left: 10px;
+}
+.entry button {
+  gap: 4px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .map .node {
+    max-width: 32%;
+  }
+  .title .actions {
+    gap: 6px;
+  }
+  .title .actions button {
+    padding: 0 10px;
+    gap: 4px;
+  }
+}
+@media (max-width: 580px) {
+  .map .node {
+    max-width: 46%;
+  }
+  .map .node.pos4,
+  .map .node.pos5 {
+    width: 35%;
+  }
+  .map .node.pos4 {
+    left: 17.5%;
+  }
+  .map .node.pos5 {
+    left: 82.5%;
+  }
+  .mapTools {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .entry {
+    gap: 8px;
+    padding-right: 3px;
+  }
+  .entryMeta {
+    gap: 6px;
+  }
+  .directory .entry button {
+    padding: 0 8px;
+  }
+  .directory .entry button svg {
+    display: none;
+  }
+  dialog {
+    padding: 18px;
+  }
+  .title .actions button {
+    font-size: 13px;
+  }
+  .healthname h2 {
+    max-width: 80%;
+  }
+}
