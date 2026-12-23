@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+.taste-skill/
+.local/
+*.log
+*.sqlite*
+*.db*
+.env*
+playwright-report/
+test-results/

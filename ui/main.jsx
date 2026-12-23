@@ -1,0 +1,1020 @@
+import React, { useEffect, useState, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Network,
+  Layers,
+  BookOpen,
+  Database,
+  Plus,
+  Check,
+  X,
+  ArrowRight,
+  Menu,
+  Search,
+  Pin,
+  Trash2,
+  Copy,
+  RefreshCw,
+  CircleCheck,
+  Pause,
+  Play,
+  Folder,
+  ShieldCheck,
+  Pencil,
+  Monitor,
+  ChevronRight,
+  PlugZap,
+  RotateCcw,
+} from 'lucide-react'
+import codex from '@lobehub/icons-static-svg/icons/codex-color.svg'
+import claude from '@lobehub/icons-static-svg/icons/claude-color.svg'
+import antigravity from '@lobehub/icons-static-svg/icons/antigravity-color.svg'
+import dsh from '@lobehub/icons-static-svg/icons/deepseek-color.svg'
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-500.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
+import './style.css'
+const icons = { codex, claude, antigravity, dsh }
+const pages = [
+  ['network', 'Agent 互联', Network],
+  ['memory', '共享记忆', Layers],
+  ['health', '连接检查', PlugZap],
+  ['help', '使用指南', BookOpen],
+]
+const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.keyCoagent
+if (token) {
+  sessionStorage.keyCoagent = token
+  history.replaceState(null, '', '/')
+}
+async function api(action, p = {}) {
+  const r = await fetch('/api/' + action, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(p),
+  })
+  const d = await r.json()
+  if (!r.ok) throw Error(d.error || '此窗口未获授权，请从托盘重新打开 CoAgent。')
+  return d
+}
+const time = (n) => (n ? new Date(n).toLocaleString('zh-CN', { hour12: false }) : '尚无记录')
+const groupOf = (data, a) => data.groups.find((g) => g.members.includes(a))
+const status = (c, g) =>
+  g?.paused
+    ? '已暂停'
+    : c.contact && c.installed
+      ? '已收到回调'
+      : c.installed
+        ? '等待回调'
+        : g && (g.live || g.inject)
+          ? '需修复配置'
+          : g
+            ? '仅导入历史'
+            : c.detected
+              ? '已检测到'
+              : '未检测到'
+const blank = (data) => ({
+  name: data.groups.length ? '互联组 ' + (data.groups.length + 1) : '默认互联组',
+  members: data.clients
+    .filter((c) => !groupOf(data, c.id) && ['codex', 'claude'].includes(c.id))
+    .map((c) => c.id),
+  scope: 'project',
+  roots: [],
+  history: true,
+  live: true,
+  inject: true,
+  paused: false,
+})
+const rootText = (g) => g.roots.join('\n')
+const scopes = { project: '同一项目', custom: '指定目录', global: '全局共享' }
+const titles = {
+  history: ['导入已有记忆', '读取所选 Agent 的本地历史对话'],
+  live: ['持续同步', '自动记录后续提问和回复'],
+  inject: ['自动加载上下文', '打开新会话时，获取同组其他成员的记忆'],
+}
+function Logo({ id, size = 28 }) {
+  return <img className="logo" alt="" width={size} height={size} src={icons[id] || '/mark.svg'} />
+}
+function Dialog({ title, children, close, foot }) {
+  const ref = useRef()
+  useEffect(() => {
+    const el = ref.current
+    el.showModal()
+    return () => el.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+    >
+      <div className="row">
+        <h2>{title}</h2>
+        <button className="icon" aria-label="关闭" onClick={close}>
+          <X />
+        </button>
+      </div>
+      <div className="dialogcontent">{children}</div>
+      {foot && <footer>{foot}</footer>}
+    </dialog>
+  )
+}
+function App() {
+  const [data, put] = useState(),
+    [page, setPage] = useState('network'),
+    [draft, setDraft] = useState(),
+    [dirty, dirtySet] = useState(false),
+    [busy, lock] = useState(false)
+  const [modal, show] = useState(),
+    [error, fail] = useState(''),
+    [message, say] = useState(''),
+    [nav, toggleNav] = useState(false)
+  const timer = useRef(),
+    serial = useRef(0),
+    [query, search] = useState(''),
+    [filter, filterSet] = useState({})
+  const toast = (text) => {
+    clearTimeout(timer.current)
+    say(text)
+    timer.current = setTimeout(() => say(''), 4500)
+  }
+  const refresh = async () => {
+    const n = ++serial.current
+    const d = await api('state')
+    if (n === serial.current) {
+      put(d)
+      setDraft((old) => old || d.groups[0] || blank(d))
+    }
+    return d
+  }
+  useEffect(() => {
+    refresh().catch((e) => fail(e.message))
+    const i = setInterval(() => refresh().catch(() => fail('本地服务已断开。请从托盘重新打开。')), 4500)
+    return () => clearInterval(i)
+  }, [])
+  useEffect(() => {
+    const key = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k' && !document.querySelector('dialog')) {
+        e.preventDefault()
+        setPage('memory')
+        setTimeout(() => document.getElementById('search')?.focus())
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  async function run(fn) {
+    if (busy) return
+    lock(true)
+    fail('')
+    try {
+      await fn()
+    } catch (e) {
+      show(null)
+      fail(e.message)
+    } finally {
+      lock(false)
+    }
+  }
+  const close = () => show(null)
+  const change = (patch) => {
+    setDraft({ ...draft, ...patch })
+    dirtySet(true)
+  }
+  const select = (g) => {
+    setDraft(g)
+    dirtySet(false)
+    setPage('network')
+    toggleNav(false)
+  }
+  const go = (key) => {
+    setPage(key)
+    toggleNav(false)
+    fail('')
+  }
+  const choose = (g) => {
+    if (dirty)
+      show({
+        title: '放弃未保存的选择？',
+        body: '切换互联组会丢弃这次编辑。',
+        confirm: '放弃并切换',
+        ok: () => select(g),
+      })
+    else select(g)
+  }
+  if (!data || !draft)
+    return (
+      <div className="center">
+        <Logo size={44} />
+        {error || '正在连接本机服务…'}
+        {error && <button onClick={() => location.reload()}>重试</button>}
+      </div>
+    )
+  const active = data.groups.find((g) => g.id === draft.id)
+  const d = data
+  const canAdd = d.clients.filter((c) => !groupOf(d, c.id)).length >= 2
+  const doScan = () =>
+    run(async () => {
+      await api('scan')
+      await refresh()
+      toast('已重新检测，正在核对已授权的历史记录')
+    })
+  const confirmSave = () =>
+    show({
+      title: active ? '保存互联设置' : '建立互联组',
+      body: (
+        <>
+          <p>
+            <b>{draft.members.map((a) => d.clients.find((c) => c.id === a).name).join('、')}</b> 将按「
+            {scopes[draft.scope]}」共享。{draft.scope === 'global' && '成员可跨项目读取记忆。'}
+          </p>
+          <p>
+            {draft.history ? '将导入可读取的历史提问和回复。' : '关闭历史导入会清除已导入的旧历史。'}
+            {draft.history && draft.members.includes('claude')
+              ? '包括可确定项目归属的 Claude 自动记忆文件。'
+              : ''}
+            {draft.scope === 'project' && '各项目分别建立本地索引，跨端只共享当前项目。'}
+            {draft.live || draft.inject ? '将备份并更新下列客户端配置。部分客户端还需审核钩子。' : ''}
+          </p>
+          {(draft.live || draft.inject) &&
+            d.clients
+              .filter((c) => draft.members.includes(c.id))
+              .map((c) => <code key={c.id}>{c.path}</code>)}
+          {active && <p>移出成员会清除它在组内的索引。更换范围时，超出范围的记忆会被清除。</p>}
+          <p>
+            索引保存在本机。注入的内容可能随提问发送到接收方的模型服务。自动遮盖密钥无法保证过滤所有敏感信息。
+          </p>
+        </>
+      ),
+      confirm: '确认并保存',
+      ok: async () => {
+        const result = await api('save', {
+          ...draft,
+          roots: draft.roots.map((s) => s.trim()).filter(Boolean),
+        })
+        await refresh()
+        select(result.group)
+        if (result.warnings.length) fail(result.warnings.join(' '))
+        show({
+          title: '已保存互联设置',
+          body: (
+            <>
+              <p>重新打开客户端并开始新会话。可在「连接检查」确认是否收到实际回调。</p>
+              {d.clients
+                .filter((c) => draft.members.includes(c.id) && (draft.live || draft.inject))
+                .map((c) => (
+                  <p key={c.id}>
+                    <b>{c.name}</b>　{c.notice}
+                  </p>
+                ))}
+            </>
+          ),
+          confirm: '去检查连接',
+          ok: () => go('health'),
+        })
+      },
+    })
+  const remove = () =>
+    show({
+      title: '解除「' + active.name + '」的互联？',
+      body: '删除此组的本地索引、消息和 CoAgent 钩子。各客户端原有的对话不受影响。若配置了可选 MCP，请手动移除对应条目。',
+      confirm: '解除互联',
+      danger: true,
+      ok: async () => {
+        const result = await api('remove', { id: active.id })
+        const updated = await refresh()
+        select(updated.groups[0] || blank(updated))
+        if (result.warnings.length) fail(result.warnings.join(' '))
+        else toast('已解除互联')
+      },
+    })
+  const pause = () =>
+    run(async () => {
+      await api('pause', { id: active.id, paused: !active.paused })
+      const updated = await refresh()
+      setDraft(updated.groups.find((g) => g.id === active.id))
+      toast(active.paused ? '已恢复互联' : '已暂停同步与读取')
+    })
+  const editor = { active, d, draft, dirty, change, select, remove, pause, confirmSave, busy }
+  const other = { d, run, show, go, refresh, toast, query, search, filter, filterSet, busy }
+  return (
+    <div className={'app ' + (nav ? 'mobileOpen' : '')}>
+      <div className="brand">
+        <Logo size={34} />
+        CoAgent
+      </div>
+      <header>
+        <button className="icon mobile" aria-label="展开导航" onClick={() => toggleNav(!nav)}>
+          <Menu />
+        </button>
+        <div className="crumb">
+          <Monitor /> 本地工作区 <ChevronRight />
+          {pages.find((p) => p[0] === page)[1]}
+        </div>
+        <button
+          aria-label="搜索记忆"
+          className="find"
+          onClick={() => {
+            go('memory')
+            setTimeout(() => document.getElementById('search')?.focus())
+          }}
+        >
+          <Search />
+          搜索记忆<kbd>Ctrl K</kbd>
+        </button>
+        <button className="refresh" disabled={d.sync.running || busy} onClick={doScan}>
+          <RefreshCw className={d.sync.running ? 'spin' : ''} />
+          {d.sync.running ? '同步中' : '重新检测'}
+        </button>
+      </header>
+      {nav && <button className="scrim" aria-label="关闭导航" onClick={() => toggleNav(false)} />}
+      <aside>
+        <nav>
+          {pages.slice(0, 3).map(([id, label, I]) => (
+            <button className={page === id ? 'here' : ''} key={id} onClick={() => go(id)}>
+              <I />
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidehead">
+          互联组
+          <button
+            className="icon"
+            aria-label="新建互联组"
+            title={canAdd ? '新建互联组' : '至少需要两位未分组的成员'}
+            disabled={!canAdd}
+            onClick={() => choose(blank(d))}
+          >
+            <Plus />
+          </button>
+        </div>
+        {d.groups.map((g) => (
+          <button className="groupLink" key={g.id} onClick={() => choose(g)}>
+            <span className={'dot ' + (g.paused ? '' : 'on')} />
+            <span>{g.name}</span>
+            {g.paused && <Pause />}
+          </button>
+        ))}
+        {!draft.id && (
+          <button className="groupLink" onClick={() => go('network')}>
+            <span className="dot" />
+            <span>{draft.name || '未命名'}</span>
+            <small>草稿</small>
+          </button>
+        )}
+        <div className="bottom">
+          <button onClick={() => go('help')} className={page === 'help' ? 'here' : ''}>
+            <BookOpen />
+            使用指南
+          </button>
+          <div className="local">
+            <span className="dot on" />
+            <span>本机服务运行中</span>
+            <small>v0.1.0</small>
+          </div>
+        </div>
+      </aside>
+      <main key={page}>
+        <div className="content">
+          {error && (
+            <div className="notice bad" role="alert">
+              {error}
+              <button className="icon" onClick={() => fail('')}>
+                <X />
+              </button>
+            </div>
+          )}
+          {page === 'network' && <Builder {...editor} />}
+          {page === 'memory' && <Memory {...other} />}
+          {page === 'health' && <Health {...other} />}
+          {page === 'help' && <Help {...other} />}
+        </div>
+      </main>
+      {message && (
+        <div className="toast" role="status">
+          <CircleCheck />
+          {message}
+        </div>
+      )}
+      {modal && (
+        <Dialog
+          title={modal.title}
+          close={close}
+          foot={
+            modal.ok && (
+              <>
+                <button onClick={close}>取消</button>
+                <button
+                  disabled={busy}
+                  className={modal.danger ? 'danger' : 'primary'}
+                  onClick={() =>
+                    run(async () => {
+                      close()
+                      await modal.ok()
+                    })
+                  }
+                >
+                  {modal.confirm}
+                </button>
+              </>
+            )
+          }
+        >
+          {modal.body}
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
+function Builder({ active, d, draft, dirty, change, select, remove, pause, confirmSave, busy }) {
+  const [renaming, rename] = useState(false)
+  const chosen = (a) => draft.members.includes(a)
+  const blocked = (a) => {
+    const g = groupOf(d, a)
+    return g && g.id !== draft.id ? g : null
+  }
+  const toggle = (a) =>
+    change({ members: chosen(a) ? draft.members.filter((x) => x !== a) : [...draft.members, a] })
+  const count = draft.members.length
+  const valid = count >= 2 && draft.name.trim() && (draft.scope !== 'custom' || rootText(draft).trim())
+  return (
+    <>
+      <div className="title">
+        <div>
+          <h1>Agent 互联</h1>
+          <p>勾选需要互通的 Agent，在新会话中自动接续工作。</p>
+        </div>
+        <div className="actions">
+          {active && !dirty && (
+            <button disabled={busy} onClick={pause}>
+              {active.paused ? <Play /> : <Pause />}
+              {active.paused ? '恢复' : '暂停'}
+            </button>
+          )}
+          {dirty && (
+            <button onClick={() => select(active || blank(d))}>
+              <RotateCcw />
+              还原
+            </button>
+          )}
+          <button className="primary" disabled={busy || !valid} onClick={confirmSave}>
+            {active ? (dirty ? '保存更改' : '重新配置') : '建立互联'}
+            <ArrowRight />
+          </button>
+        </div>
+      </div>
+      <section className="panel diagram">
+        <div className="row">
+          <div className="name">
+            {renaming ? (
+              <input
+                autoFocus
+                aria-label="组名"
+                maxLength="48"
+                value={draft.name}
+                onChange={(e) => change({ name: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') rename(false)
+                }}
+                onBlur={() => rename(false)}
+              />
+            ) : (
+              <button className="plain" title="修改组名" onClick={() => rename(true)}>
+                {draft.name || '输入组名'}
+                <Pencil />
+              </button>
+            )}
+            <small className="chip">{!active || dirty ? '预览' : active.paused ? '已暂停' : '已配置'}</small>
+          </div>
+          <small>
+            {count} / {d.clients.length} 个成员
+          </small>
+        </div>
+        <div className={'map ' + (draft.paused ? 'paused' : '')}>
+          <svg viewBox="0 0 1000 180" preserveAspectRatio="none" aria-hidden="true">
+            {[
+              'M190 39 H308 C390 39 365 90 450 90 H500',
+              'M810 39 H692 C610 39 635 90 550 90 H500',
+              'M190 141 H308 C390 141 365 90 450 90 H500',
+              'M810 141 H692 C610 141 635 90 550 90 H500',
+            ].map((path, i) => (
+              <path key={i} d={path} className={chosen(d.clients[i].id) ? 'wire selected' : 'wire'} />
+            ))}
+          </svg>
+          <div className="hub">
+            <Logo size={44} />
+          </div>
+          {d.clients.map(({ id, name }) => (
+            <button
+              key={id}
+              className={'node ' + (chosen(id) ? 'selected' : '')}
+              onClick={() => toggle(id)}
+              aria-pressed={chosen(id)}
+              disabled={!!blocked(id)}
+            >
+              <Logo id={id} size={23} />
+              {id === 'dsh' ? 'DSH' : name}
+              <i />
+            </button>
+          ))}
+        </div>
+      </section>
+      <div className="panes">
+        <section className="panel">
+          <div className="row">
+            <h2>选择成员</h2>
+            <button
+              className="plain link"
+              onClick={() => {
+                const pool = d.clients.filter((c) => !blocked(c.id)).map((c) => c.id)
+                change({ members: pool.length === count ? [] : pool })
+              }}
+            >
+              {count === d.clients.filter((c) => !blocked(c.id)).length ? '取消全选' : '全选'}
+            </button>
+          </div>
+          {d.clients.map((c) => (
+            <label key={c.id} className={'agent ' + (blocked(c.id) ? 'blocked' : '')}>
+              <Logo id={c.id} size={30} />
+              <span className="agentid">
+                <b>{c.name}</b>
+                <small>
+                  {blocked(c.id) ? '所属组 · ' + blocked(c.id).name : status(c, groupOf(d, c.id))}
+                </small>
+              </span>
+              <span className="checkbox">
+                <input
+                  type="checkbox"
+                  disabled={!!blocked(c.id)}
+                  checked={chosen(c.id)}
+                  aria-label={c.name}
+                  onChange={() => toggle(c.id)}
+                />
+                <span>
+                  <Check />
+                </span>
+              </span>
+            </label>
+          ))}
+        </section>
+        <section className="panel">
+          <div className="row">
+            <h2>记忆共享</h2>
+            <ShieldCheck />
+          </div>
+          <div className="scope">
+            <b>共享范围</b>
+            <select
+              aria-label="共享范围"
+              value={draft.scope}
+              onChange={(e) => change({ scope: e.target.value })}
+            >
+              {Object.entries(scopes).map(([key, value]) => (
+                <option key={key} value={key}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </div>
+          {draft.scope === 'custom' && (
+            <textarea
+              aria-label="指定目录"
+              value={rootText(draft)}
+              placeholder="项目绝对路径，每行一个。目录之间相互隔离。"
+              onChange={(e) => change({ roots: e.target.value.split('\n') })}
+            />
+          )}
+          {Object.entries(titles).map(([key, [label, desc]]) => (
+            <label className="option" key={key}>
+              <span>
+                <b>{label}</b>
+                <small>{desc}</small>
+              </span>
+              <input
+                role="switch"
+                className="switch"
+                type="checkbox"
+                checked={draft[key]}
+                onChange={(e) => change({ [key]: e.target.checked })}
+              />
+            </label>
+          ))}
+        </section>
+      </div>
+      <div className="footnote">
+        <span>
+          <Database />
+          {count < 2
+            ? '至少选择两个 Agent 才能互联。'
+            : draft.scope === 'project'
+              ? '同一项目按 Git 仓库根目录或工作目录匹配。'
+              : draft.scope === 'global'
+                ? '所选成员可跨项目读取共享记忆。'
+                : '仅同步指定目录及其子目录。'}
+        </span>
+        {active && (
+          <button className="plain red" onClick={remove}>
+            解除互联
+          </button>
+        )}
+      </div>
+    </>
+  )
+}
+
+function Memory({ d, run, show, refresh, toast, filter, filterSet, query, search, go }) {
+  const [result, set] = useState(),
+    [revision, bump] = useState(0),
+    [offset, offsetSet] = useState(0),
+    [error, fail] = useState('')
+  const [note, edit] = useState(false)
+  const sources = {
+    hook: '自动同步',
+    history: '历史记录',
+    manual: '手动添加',
+    mcp: 'MCP',
+    auto: 'Claude 自动记忆',
+  }
+  useEffect(() => {
+    offsetSet(0)
+  }, [filter, query])
+  useEffect(() => {
+    let live = true
+    const t = setTimeout(
+      () =>
+        api('list', { ...filter, query, offset, limit: 20 })
+          .then((r) => {
+            if (live) {
+              set(r)
+              fail('')
+            }
+          })
+          .catch((e) => {
+            if (live) fail(e.message)
+          }),
+      160,
+    )
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [query, filter, d.total, offset, revision])
+  const modify = async (action, p) => {
+    await api(action, p)
+    bump((n) => n + 1)
+    await refresh()
+  }
+  const pin = (m) => run(() => modify('pin', { id: m.id, pinned: !m.pinned }))
+  const forget = (m) =>
+    show({
+      title: '删除此条记忆？',
+      body: '将从本机索引移除这条记忆，并避免从相同记录重复导入。不会修改原始对话。',
+      confirm: '删除',
+      danger: true,
+      ok: () => modify('forget', { id: m.id }),
+    })
+  const members = d.clients.filter((c) => groupOf(d, c.id) && !groupOf(d, c.id).paused)
+  return (
+    <>
+      <div className="title">
+        <div>
+          <h1>共享记忆</h1>
+          <p>按项目、来源和内容检索。置顶的记忆会优先加载。</p>
+        </div>
+        <button
+          className="primary"
+          disabled={!members.length}
+          onClick={() => edit({ agent: members[0].id, cwd: filter.dir || '', text: '' })}
+        >
+          <Plus />
+          添加记忆
+        </button>
+      </div>
+      <div className="tabs">
+        {[
+          ['全部记忆', false],
+          ['已置顶', true],
+        ].map(([name, pinned]) => (
+          <button
+            key={name}
+            className={!!filter.pinned === pinned ? 'active' : ''}
+            onClick={() => filterSet({ ...filter, pinned })}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="filters">
+        <input
+          id="search"
+          value={query}
+          placeholder="搜索内容或项目路径"
+          aria-label="搜索内容"
+          onChange={(e) => search(e.target.value)}
+        />
+        <select
+          aria-label="来源"
+          value={filter.agent || ''}
+          onChange={(e) => filterSet({ ...filter, agent: e.target.value })}
+        >
+          <option value="">全部来源</option>
+          {d.clients.map((c) => (
+            <option value={c.id} key={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="项目"
+          value={filter.dir || ''}
+          onChange={(e) => filterSet({ ...filter, dir: e.target.value })}
+        >
+          <option value="">全部项目</option>
+          {[...new Set(d.projects.map((p) => p.project))].map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <small>{result ? result.total + ' 条记忆' : '读取中…'}</small>
+      </div>
+      {error && <div className="notice bad">{error}</div>}
+      {result?.items.map((m) => (
+        <article key={m.id}>
+          <Logo id={m.agent} size={24} />
+          <div>
+            <b>{d.clients.find((c) => c.id === m.agent).name}</b>{' '}
+            <small>
+              {' '}
+              · {m.role === 'user' ? '用户' : m.role === 'note' ? '笔记' : '助手'} · {sources[m.source]} ·{' '}
+              {time(m.at)}
+            </small>
+            <p className="clamp">{m.body}</p>
+            <button
+              className="plain link"
+              onClick={() =>
+                show({
+                  title: '记忆详情',
+                  body: (
+                    <>
+                      <small>{m.project}</small>
+                      <p className="pre">{m.body}</p>
+                    </>
+                  ),
+                })
+              }
+            >
+              <Folder />
+              {m.project}
+              <ChevronRight />
+            </button>
+          </div>
+          <div className="actions">
+            <button
+              className={'icon ' + (m.pinned ? 'ink' : '')}
+              title={m.pinned ? '取消置顶' : '置顶'}
+              onClick={() => pin(m)}
+            >
+              <Pin />
+            </button>
+            <button className="icon" title="删除记忆" onClick={() => forget(m)}>
+              <Trash2 />
+            </button>
+          </div>
+        </article>
+      ))}
+      {result && !result.items.length && (
+        <div className="empty">
+          <Layers />
+          <b>{d.total ? '未找到匹配记忆' : '暂无共享记忆'}</b>
+          {d.groups.length ? (
+            <span>检查搜索范围或从已配置的客户端开始工作。</span>
+          ) : (
+            <button onClick={() => go('network')}>选择互联成员</button>
+          )}
+        </div>
+      )}
+      {result && (offset || result.total > 20) ? (
+        <div className="row">
+          <button disabled={!offset} onClick={() => offsetSet(offset - 20)}>
+            上一页
+          </button>
+          <button disabled={offset + 20 >= result.total} onClick={() => offsetSet(offset + 20)}>
+            下一页
+          </button>
+        </div>
+      ) : null}
+      {note && (
+        <Dialog
+          title="添加记忆"
+          close={() => edit(false)}
+          foot={
+            <button
+              className="primary"
+              disabled={!note.cwd.trim() || !note.text.trim()}
+              onClick={() =>
+                run(async () => {
+                  edit(false)
+                  await modify('note', note)
+                  toast('已添加到所选成员的共享记录')
+                })
+              }
+            >
+              保存记忆
+            </button>
+          }
+        >
+          <label>
+            代表此成员共享
+            <select value={note.agent} onChange={(e) => edit({ ...note, agent: e.target.value })}>
+              {members.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            项目路径
+            <input
+              list="paths"
+              value={note.cwd}
+              placeholder="输入绝对路径"
+              onChange={(e) => edit({ ...note, cwd: e.target.value })}
+            />
+          </label>
+          <label>
+            记忆内容
+            <textarea
+              maxLength={4000}
+              value={note.text}
+              onChange={(e) => edit({ ...note, text: e.target.value })}
+            />
+          </label>
+        </Dialog>
+      )}
+      <Paths d={d} />
+    </>
+  )
+}
+function Paths({ d }) {
+  return (
+    <datalist id="paths">
+      {[...new Set([...d.projects.map((p) => p.project), ...d.groups.flatMap((g) => g.roots)])].map((dir) => (
+        <option key={dir} value={dir} />
+      ))}
+    </datalist>
+  )
+}
+function Health({ d, run, show, refresh, toast }) {
+  const [path, set] = useState('')
+  const preview = (c) =>
+    run(async () => {
+      const r = await api('preview', { agent: c.id, cwd: path })
+      show({
+        title: c.name + ' · 下次启动预览',
+        body: (
+          <p className="pre">
+            {r.text || '没有可加载的记忆。请检查工作目录、互联组、自动加载开关，以及其他成员是否已有记录。'}
+          </p>
+        ),
+      })
+    })
+  const mcp = (c) =>
+    run(async () => {
+      const { text } = await api('mcp', { agent: c.id })
+      show({
+        title: c.name + ' · 可选 MCP 工具',
+        body: (
+          <>
+            <p>仅在需要主动搜索、添加记忆或留言时配置。在私有配置中使用，不要提交包含本机路径的文件。</p>
+            <pre>{text}</pre>
+            <button onClick={() => navigator.clipboard.writeText(text).then(() => toast('已复制配置说明'))}>
+              <Copy />
+              复制说明
+            </button>
+          </>
+        ),
+      })
+    })
+  return (
+    <>
+      <div className="title">
+        <div>
+          <h1>连接检查</h1>
+          <p>配置后请在客户端完成授权，打开新会话确认收到回调。</p>
+        </div>
+      </div>
+      <div className="panel check">
+        <label>
+          模拟新会话的工作目录
+          <input
+            list="paths"
+            placeholder="选择已有项目，或输入本机绝对路径"
+            value={path}
+            onChange={(e) => set(e.target.value)}
+          />
+        </label>
+        <Paths d={d} />
+        <small>预览只读取当前索引，不向模型发送消息。收到回调仅表示钩子已运行。</small>
+      </div>
+      {d.clients.map((c) => {
+        const g = groupOf(d, c.id)
+        return (
+          <section key={c.id} className="health">
+            <div className="healthname">
+              <Logo id={c.id} />
+              <h2>{c.name}</h2>
+              <small className={'chip ' + (c.contact && c.installed && !g?.paused ? 'good' : '')}>
+                {status(c, g)}
+              </small>
+            </div>
+            <div>
+              <b>
+                {g?.name || '未加入互联组'} · {c.count} 条记忆
+              </b>
+              <small>
+                {c.contact ? '最近回调 ' + c.contact.evt + ' · ' + time(c.contact.at) : '未收到回调'}
+              </small>
+              <code>{c.path}</code>
+              {(g || c.installed || c.invalid) && <p>{c.notice}</p>}
+              <div className="actions">
+                <button disabled={!g || !path || g.paused} onClick={() => preview(c)}>
+                  预览上下文
+                </button>
+                <button onClick={() => mcp(c)}>MCP 配置</button>
+                {!g && c.installed && (
+                  <button
+                    onClick={() =>
+                      run(async () => {
+                        await api('cleanup', { agent: c.id })
+                        await refresh()
+                      })
+                    }
+                  >
+                    移除残留配置
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )
+      })}
+      <p>
+        最近扫描 · {time(d.sync.last)}　新增 {d.sync.count} 条
+      </p>
+      {d.sync.issues.map((s, i) => (
+        <div className="notice" key={i}>
+          {s}
+        </div>
+      ))}
+    </>
+  )
+}
+function Help({ d }) {
+  return (
+    <>
+      <div className="title">
+        <div>
+          <h1>使用指南</h1>
+          <p>本机数据目录　{d.data}</p>
+        </div>
+      </div>
+      {[
+        [
+          '第一次连接',
+          '在「Agent 互联」勾选成员和共享范围，点击「建立互联」并核对即将修改的文件。默认只在相同 Git 根目录或工作目录间共享，但会在本机索引所有可识别的项目。只允许部分目录时选「指定目录」。',
+        ],
+        [
+          '验证自动交接',
+          '从 Codex 的 /hooks 或设置中信任 CoAgent 钩子。重开 Claude Code，在同一项目中正常工作。完成一轮后新建 Codex 会话，检查能否接续。点击「连接检查」查看回调和实际会注入的内容。',
+        ],
+        [
+          '记忆与隐私',
+          '本机 SQLite 以明文保存过滤后的提问、回复和笔记。系统只将部分同组记录作为参考上下文，不复制整个聊天窗口。使用云模型仍可能将这些资料送往相应服务。敏感项目请排除。',
+        ],
+        [
+          '同步方式',
+          '服务运行时约每 45 秒检查历史变化。Codex 与 Claude Code 的正常提问和最终回复还会通过钩子直接记入本机。关闭托盘服务后钩子仍可运行。暂停会阻止新读取与写入，恢复后可回填期间的历史。',
+        ],
+        [
+          '分组与退出',
+          '一个 Agent 只能加入一个组。使用侧栏加号建立另一组。解除互联会删除本组索引并移除对应钩子，不会撤回已送达的上下文。卸载前解除所有组并关闭开机启动。',
+        ],
+        [
+          '兼容与排查',
+          'Antigravity 需使用支持钩子的版本。DSH 需启用对应 profile 的钩子插件。缺少项目路径、加密历史或平台版本变化时可能无法导入。更改安装路径后请在每组点击「重新配置」。',
+        ],
+      ].map(([title, desc]) => (
+        <section className="health" key={title}>
+          <h2>{title}</h2>
+          <p>{desc}</p>
+        </section>
+      ))}
+    </>
+  )
+}
+createRoot(document.getElementById('root')).render(<App />)

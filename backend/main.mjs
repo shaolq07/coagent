@@ -1,0 +1,61 @@
+import { join, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { spawn } from 'node:child_process'
+import { Store } from './store.mjs'
+import { handleHook } from './hook.mjs'
+const [mode = 'open', agent, dbPath, homePath] = process.argv.slice(2)
+const home = resolve(homePath || process.env.COAGENT_HOME || homedir())
+const data = resolve(dbPath || process.env.COAGENT_DATA || join(home, '.coagent'))
+if (mode === 'hook') {
+  // Hook errors must never block the host's turn. No network or UI dependency.
+  let store
+  try {
+    const chunks = []
+    let size = 0
+    for await (const chunk of process.stdin) {
+      if ((size += chunk.length) > 8 * 1024 * 1024) throw Error('payload too large')
+      chunks.push(chunk)
+    }
+    const input = JSON.parse(
+      Buffer.concat(chunks)
+        .toString()
+        .replace(/^\uFEFF/, ''),
+    )
+    store = new Store(data)
+    const out = handleHook(store, agent, input)
+    if (out || agent === 'codex' || agent === 'dsh') process.stdout.write(JSON.stringify(out || {}))
+  } catch {
+    /* Empty stdout means no context. */
+  } finally {
+    store?.close()
+  }
+} else if (mode === 'mcp') {
+  const { runMcp } = await import('./mcp.mjs')
+  const store = new Store(data)
+  try {
+    await runMcp({ call: (name, args) => store.tx(() => store.tool(agent, process.cwd(), name, args)) })
+  } finally {
+    store.close()
+  }
+} else if (['serve', 'open', 'desktop'].includes(mode)) {
+  const { serve } = await import('./server.mjs')
+  const app = await serve(data, home)
+  console.log(app.url)
+  if (mode === 'desktop') {
+    process.stdin.on('end', () => app.close())
+    process.stdin.resume()
+  }
+  if (mode === 'open') {
+    const [command, args] =
+      process.platform === 'win32'
+        ? ['rundll32.exe', ['url.dll,FileProtocolHandler', app.url]]
+        : [process.platform === 'darwin' ? 'open' : 'xdg-open', [app.url]]
+    spawn(command, args, { windowsHide: true, detached: true, stdio: 'ignore' })
+      .on('error', () => console.warn('请在浏览器中打开上面的本机地址。'))
+      .unref()
+  }
+  for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => app.close())
+} else {
+  console.error('Usage: coagent open | serve | hook AGENT | mcp AGENT')
+  process.exitCode = 2
+}
