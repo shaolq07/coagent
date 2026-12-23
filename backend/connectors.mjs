@@ -69,7 +69,8 @@ function handler(agent, command) {
   }
   const quoted = /^"[^"]+"(?: "[^"]*")*$/.test(command)
   const argv = quoted ? command.slice(1, -1).split('" "') : null
-  const hook = { type: 'command', command, timeout: 5 }
+  // Leave enough headroom for PowerShell / Git Bash cold starts on Windows.
+  const hook = { type: 'command', command, timeout: windows && ['codex', 'claude'].includes(agent) ? 12 : 5 }
   if (agent !== 'antigravity') hook.statusMessage = tag
   if (argv && agent === 'claude' && !oldClaude()) {
     hook.command = argv[0]

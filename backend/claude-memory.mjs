@@ -32,13 +32,30 @@ function local(path) {
   )
 }
 
+// TEMP is often an 8.3 alias on Windows. Prove each component is the
+// identical file instead of treating a short name as a directory junction.
+async function isDirect(path) {
+  let src = resolve(path)
+  let dest = await realpath(src)
+  if (!relative(src, dest)) return true
+  if (process.platform !== 'win32') return false
+  while (relative(src, dest)) {
+    if (src === dirname(src) || dest === dirname(dest)) return false
+    const [a, b] = await Promise.all([lstat(src, { bigint: true }), lstat(dest, { bigint: true })])
+    if (a.isSymbolicLink() || a.dev !== b.dev || !a.ino || a.ino !== b.ino) return false
+    src = dirname(src)
+    dest = dirname(dest)
+  }
+  return true
+}
+
 async function directory(path) {
   if (!local(path)) return false
   const info = await lstat(path).catch((err) => {
     if (err.code !== 'ENOENT') throw err
   })
   if (!info) return false
-  if (!info.isDirectory() || relative(resolve(path), await realpath(path))) throw Error(unsafe)
+  if (!info.isDirectory() || !(await isDirect(path))) throw Error(unsafe)
   return true
 }
 
@@ -53,7 +70,7 @@ async function names(dir) {
 
 async function checkedFile(path, budget, read) {
   const info = await lstat(path)
-  if (!info.isFile() || info.nlink !== 1 || relative(path, await realpath(path))) throw Error(unsafe)
+  if (!info.isFile() || info.nlink !== 1 || !(await isDirect(path))) throw Error(unsafe)
   if (info.size > budget) throw Error(limit)
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
   try {
