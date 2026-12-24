@@ -386,9 +386,8 @@ try {
   service = new Service(data, home)
   if (process.argv.includes('--packaged')) {
     const directory = resolve(
-      'release',
-      'v' + JSON.parse(readFileSync('package.json', 'utf8')).version,
-      'CoAgent',
+      process.env.COAGENT_TEST_PACKAGE ||
+        join('release', 'v' + JSON.parse(readFileSync('package.json', 'utf8')).version, 'CoAgent'),
     )
     const bin = join(directory, 'node.exe'),
       entry = join(directory, 'backend', 'main.mjs')

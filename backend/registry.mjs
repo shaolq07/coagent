@@ -1,15 +1,11 @@
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join, delimiter, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { capabilities } from './bridges.mjs'
 import { names, standard, check } from './store.mjs'
 import { catalog } from './catalog.mjs'
-import { historyRoots } from './history.mjs'
-import { openCodeRoots, openCodeConfig } from './opencode.mjs'
+import { openCodeConfig } from './opencode.mjs'
 import { cursorConfig } from './cursor.mjs'
 import * as hooks from './connectors.mjs'
-import { findCli } from './runner.mjs'
+import { discoverClients } from './discovery.mjs'
 
 const native = {
   cursor: {
@@ -30,26 +26,14 @@ const native = {
   },
 }
 const listed = [...Object.values(native), ...catalog]
-export function detect(home, c) {
-  const { id } = c
-  let roots = []
-  try {
-    roots = id === 'opencode' ? openCodeRoots(home) : historyRoots(id, home)
-  } catch {
-    /* Invalid configuration is reported separately on the connection page. */
-  }
-  if (roots.some(existsSync) || c.dirs?.some((p) => existsSync(join(home, p)))) return true
-  if (home !== homedir()) return false
-  if ((id === 'dsh' || id === 'antigravity') && findCli(id)) return true
-  const bins = c.bin || [{ antigravity: 'agy' }[id] || id]
-  return (process.env.PATH || '')
-    .split(delimiter)
-    .filter(isAbsolute)
-    .some((p) => bins.some((bin) => ['', '.exe', '.cmd'].some((s) => existsSync(join(p, bin + s)))))
+const defaults = standard.map((id) => ({ id, name: names[id] }))
+const hiddenKey = (id) => 'hide-client:' + id
+
+export function discover(home) {
+  return discoverClients(home, [...defaults, ...listed])
 }
-export function installed(store) {
-  const defaults = standard.map((id) => ({ id, name: names[id] }))
-  return [
+export function installed(store, discovery) {
+  const saved = [
     ...defaults,
     ...store.all('SELECT * FROM clients ORDER BY rowid').map(
       (c) =>
@@ -62,12 +46,40 @@ export function installed(store) {
         },
     ),
   ]
+  if (!discovery || saved.length >= 32) return saved
+  const hidden = new Set(
+    store.all("SELECT key FROM preferences WHERE key GLOB 'hide-client:*'").map((r) => r.key),
+  )
+  // Unsaved candidates never participate in history import or hooks. Only a
+  // user's explicit add/save turns one into a persistent client record.
+  const candidates = listed.filter(
+    (c) =>
+      discovery.get(c.id) &&
+      !hidden.has(hiddenKey(c.id)) &&
+      !saved.some((s) => s.id === c.id || s.name.toLowerCase() === c.name.toLowerCase()),
+  )
+  return [...saved, ...candidates.slice(0, 32 - saved.length).map((c) => ({ ...c, discovered: true }))]
 }
-export function directoryList(store, home) {
+export function directoryList(store, home, discovery) {
+  // Opening the catalog is also a refresh. Keep the service's in-memory
+  // snapshot in sync so that newly added presets retain their evidence.
+  const evidence = discover(home)
+  if (discovery) for (const [id, kind] of evidence) discovery.set(id, kind)
   const ids = installed(store).map((c) => c.id)
+  const visible = new Set(
+    installed(store, evidence)
+      .filter((c) => c.discovered)
+      .map((c) => c.id),
+  )
   return listed
     .filter((c) => !ids.includes(c.id))
-    .map((c) => ({ ...c, ...capabilities(c.id), detected: detect(home, c) }))
+    .map((c) => ({
+      ...c,
+      ...capabilities(c.id),
+      discovered: visible.has(c.id),
+      detected: !!evidence.get(c.id),
+      detection: evidence.get(c.id),
+    }))
 }
 export function register(store, p) {
   const list = installed(store)
@@ -83,6 +95,7 @@ export function register(store, p) {
   check(!list.some(same) && !list.some((c) => c.id === item.id), '该客户端已添加')
   check(p.id || !listed.some(same), '已有同名预设，请从目录中选择')
   store.run('INSERT INTO clients(id,name) VALUES(?,?)', item.id, item.name)
+  if (p.id) store.run('DELETE FROM preferences WHERE key=?', hiddenKey(item.id))
   return { id: item.id, name: item.name }
 }
 export function unregister(store, id) {
@@ -90,12 +103,18 @@ export function unregister(store, id) {
   check(!store.groups().some((g) => g.members.includes(id)), '请先将该客户端移出互联组')
   store.run('DELETE FROM contact WHERE agent=?', id)
   store.run('DELETE FROM clients WHERE id=?', id)
+  if (listed.some((c) => c.id === id))
+    store.run('INSERT OR REPLACE INTO preferences(key,value) VALUES(?,1)', hiddenKey(id))
   return {}
 }
 export function config(action, id, home, command) {
   if (id === 'cursor') return cursorConfig(action, home, command)
   if (id === 'opencode') return openCodeConfig(action, home, command)
-  return hooks[{ inspect: 'inspect', install: 'install', remove: 'uninstall' }[action]](id, home, command)
+  return hooks[{ inspect: 'inspect', install: 'install', remove: 'uninstall', plan: 'plan' }[action]](
+    id,
+    home,
+    command,
+  )
 }
 export function extensionConfig(client, command, args) {
   const { id, hint, format } = client

@@ -1,0 +1,292 @@
+// Windows: node scripts/first-run-smoke.mjs [--baseline]
+// COAGENT_TEST_PACKAGE can point at a freshly extracted CoAgent directory.
+// Only the test driver uses developer dependencies. The app runs from its copy.
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { chromium } from 'playwright-core'
+
+assert.equal(process.platform, 'win32', 'This acceptance test requires Windows.')
+const baseline = process.argv.includes('--baseline')
+const version = baseline ? '0.3.2' : JSON.parse(readFileSync('package.json', 'utf8')).version
+const src = resolve(process.env.COAGENT_TEST_PACKAGE || join('release', 'v' + version, 'CoAgent'))
+const edge = [
+  process.env.CHROME_PATH,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+].find((p) => p && existsSync(p))
+assert.ok(edge, 'Install Edge/Chrome or provide CHROME_PATH for this test.')
+for (const f of ['CoAgent.exe', 'node.exe', 'dist/index.html', 'backend/main.mjs'])
+  assert.ok(existsSync(join(src, f)), 'Missing ' + f)
+const scratch = realpathSync(tmpdir())
+const root = mkdtempSync(join(scratch, 'coagent-fresh-'))
+const cwd = join(root, '免安装 测试', 'CoAgent')
+const bin = join(cwd, 'node.exe')
+const pathArg = (p) => p.replaceAll('\\', '/')
+const create = (p) => {
+  mkdirSync(p, { recursive: true })
+  return p
+}
+const write = (p, text = '') => {
+  create(dirname(p))
+  writeFileSync(p, text)
+}
+
+// An allowlist avoids inheriting real provider accounts, secrets, configuration
+// overrides, npm paths or developer PATH entries. No COAGENT_* overrides.
+function environment(name) {
+  const home = create(join(root, name))
+  const win = process.env.SystemRoot
+  const local = create(join(home, 'AppData/Local'))
+  const temp = create(join(local, 'Temp'))
+  return {
+    SystemRoot: win,
+    WINDIR: win,
+    ComSpec: join(win, 'System32/cmd.exe'),
+    PATH: [join(win, 'System32'), win].join(';'),
+    USERPROFILE: home,
+    HOME: home,
+    HOMEDRIVE: home.slice(0, 2),
+    HOMEPATH: home.slice(2),
+    TEMP: temp,
+    TMP: temp,
+    LOCALAPPDATA: local,
+    APPDATA: create(join(home, 'AppData/Roaming')),
+    ProgramFiles: create(join(root, 'Program Files')),
+    'ProgramFiles(x86)': create(join(root, 'Program Files (x86)')),
+  }
+}
+
+async function desktop(env, run) {
+  // Fail closed before starting the app if this OS resolves the real user's
+  // profile despite the simulation.
+  const probe = spawnSync(
+    bin,
+    ['-e', 'process.exit(require("node:os").homedir() === process.env.USERPROFILE ? 0 : 1)'],
+    { env, cwd, windowsHide: true, timeout: 10000 },
+  )
+  assert.equal(probe.status, 0, 'Isolated Windows profile not active.')
+  const proc = spawn(bin, ['--disable-warning=ExperimentalWarning', 'backend/main.mjs', 'desktop'], {
+    env,
+    cwd,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  const done = once(proc, 'exit')
+  const lines = createInterface({ input: proc.stdout })
+  let page
+  const errors = []
+  try {
+    const [url] = await once(lines, 'line', { signal: AbortSignal.timeout(20000) })
+    assert.ok(/^http:\/\/127\.0\.0\.1:\d+\/#token=[a-f0-9]{48}$/.test(url), 'Invalid desktop bootstrap URL.')
+    const { origin, hash } = new URL(url)
+    const token = hash.slice(7)
+    const api = async (action, payload = {}) => {
+      const response = await fetch(origin + '/api/' + action, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000),
+      })
+      assert.equal(response.status, 200, action + ' request failed')
+      return response.json()
+    }
+    page = await browser.newPage()
+    page.on('pageerror', () => errors.push('page error'))
+    await page.route('**/*', (route) => {
+      if (new URL(route.request().url()).origin === origin) return route.continue()
+      errors.push('unexpected external request')
+      return route.abort()
+    })
+    // Keep the private launch fragment out of Playwright navigation errors.
+    await page.addInitScript(
+      ({ origin, hash }) => {
+        if (location.origin === origin) history.replaceState(null, '', hash)
+      },
+      { origin, hash },
+    )
+    await page.goto(origin)
+    await page.getByRole('checkbox', { name: 'Codex', exact: true }).waitFor({ state: 'attached' })
+    await run(api, page)
+    assert.deepEqual(errors, [])
+  } finally {
+    const timeout = setTimeout(() => proc.kill(), 8000)
+    proc.stdin.end()
+    try {
+      await page?.close()
+      assert.equal((await done)[0], 0, 'Packaged desktop failed to exit cleanly.')
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+}
+
+const recipients = ['codex', 'claude']
+const fresh = (state) => {
+  assert.equal(state.groups.length, 0)
+  assert.equal(state.total, 0)
+  assert.ok(state.clients.every((c) => !c.active && !c.installed))
+}
+let browser
+try {
+  cpSync(src, cwd, { recursive: true })
+  assert.ok(!existsSync(join(cwd, 'node_modules')))
+  browser = await chromium.launch({ executablePath: edge, headless: true, env: environment('浏览器 隔离') })
+  const blank = environment('全新 用户')
+  await desktop(blank, async (api) => {
+    const state = await api('state')
+    fresh(state)
+    assert.equal(state.data, join(blank.HOME, '.coagent'))
+    assert.ok(existsSync(join(state.data, 'coagent.sqlite')))
+    const list = [...state.clients, ...(await api('catalog')).items]
+    assert.equal(new Set(list.map((c) => c.id)).size, 22)
+    assert.ok(list.every((c) => !c.detected))
+    for (const name of ['.codex', '.claude', '.cursor', '.gemini', '.dsh'])
+      assert.ok(!existsSync(join(blank.HOME, name)))
+  })
+  console.log(
+    'PASS empty profile, Chinese and spaced paths, offline first screen, no preinstalled Node required',
+  )
+
+  if (!baseline) {
+    const pair = environment('两款工具')
+    write(join(pair.APPDATA, 'npm/gemini.cmd'))
+    write(join(pair.LOCALAPPDATA, 'Programs/cursor/Cursor.exe'))
+    await desktop(pair, async (api, page) => {
+      fresh(await api('state'))
+      for (const id of ['Cursor', 'Gemini CLI'])
+        assert(await page.getByRole('checkbox', { name: id, exact: true }).isChecked())
+      assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 2)
+      const button = (name) => page.getByRole('button', { name, exact: true })
+      await button('取消已检测项').click()
+      assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 0)
+      await button('选中已检测项').click()
+      assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 2)
+      await button('建立互联').click()
+      await button('确认并保存').waitFor()
+      await page.keyboard.press('Escape')
+      assert(!existsSync(join(pair.HOME, '.gemini/settings.json')))
+      assert(!existsSync(join(pair.HOME, '.cursor/hooks.json')))
+    })
+    console.log('PASS exactly two detected clients preselected, nothing configured until confirmation')
+  }
+  const env = environment('已装 工具')
+  const home = env.HOME
+  const config = join(home, '.claude/settings.json')
+  const hooks = join(home, '.codex/hooks.json')
+  const untouched = join(home, '.cursor/hooks.json')
+  const original = '{"theme":"light"}'
+  const sample = '{"version":1,"hooks":{}}'
+  for (const id of recipients) write(join(home, '.local/bin', id + '.exe'))
+  write(join(env.LOCALAPPDATA, 'Programs/cursor/Cursor.exe'))
+  write(join(env.APPDATA, 'npm/gemini.cmd'))
+  const project = create(join(home, '项目 甲'))
+  const checkUnselected = () => {
+    assert.equal(readFileSync(untouched, 'utf8'), sample)
+    assert.ok(!existsSync(join(home, '.gemini/settings.json')))
+    assert.ok(!existsSync(join(home, '.config/opencode')))
+  }
+  await desktop(env, async (api, page) => {
+    const state = await api('state')
+    fresh(state)
+    const detected = state.clients
+      .filter((c) => c.detected)
+      .map((c) => c.id)
+      .sort()
+    console.log('Off-PATH fixtures detected on home screen:', detected.join(', ') || 'none')
+    if (!baseline) {
+      assert.deepEqual(detected, ['claude', 'codex', 'cursor', 'gemini'])
+      for (const id of detected) {
+        const client = state.clients.find((c) => c.id === id)
+        assert.equal(client.detection, id === 'cursor' ? 'desktop' : 'cli')
+        await page.getByRole('checkbox', { name: client.name, exact: true }).waitFor({ state: 'attached' })
+      }
+    }
+    assert.ok(!existsSync(config) && !existsSync(hooks) && !existsSync(untouched))
+    write(config, original)
+    write(untouched, sample)
+    write(join(home, '.local/bin/opencode.exe'))
+    await api('scan')
+    if (!baseline) assert.ok((await api('state')).clients.some((c) => c.id === 'opencode' && c.detected))
+    const input = {
+      name: '协作组',
+      members: recipients,
+      scope: 'custom',
+      roots: [project],
+      history: false,
+      live: true,
+      inject: true,
+    }
+    const plan = await api('plan', input)
+    assert.deepEqual(plan.paths.sort(), [config, hooks].sort())
+    assert.equal(readFileSync(config, 'utf8'), original)
+    assert.ok(!existsSync(hooks))
+    checkUnselected()
+    const saved = await api('save', input)
+    assert.deepEqual(saved.warnings, [])
+    assert.deepEqual(saved.group.members.sort(), [...recipients].sort())
+    const settings = JSON.parse(readFileSync(config, 'utf8'))
+    assert.equal(settings.theme, 'light')
+    const handler = settings.hooks.Stop[0].hooks[0]
+    assert.equal(handler.command, pathArg(bin))
+    assert.deepEqual(handler.args, [
+      '--disable-warning=ExperimentalWarning',
+      pathArg(join(cwd, 'backend/main.mjs')),
+      'hook',
+      'claude',
+      pathArg(join(home, '.coagent')),
+      pathArg(home),
+    ])
+    assert.ok(readFileSync(hooks, 'utf8').includes(pathArg(bin)))
+    checkUnselected()
+    // Synthetic event through the exact generated launcher. No CLI or model.
+    const result = spawnSync(handler.command, handler.args, {
+      cwd: project,
+      env,
+      windowsHide: true,
+      timeout: 12000,
+      input: JSON.stringify({
+        hook_event_name: 'Stop',
+        cwd: project,
+        session_id: 'fixture',
+        last_assistant_message: '本机测试通过',
+      }),
+    })
+    assert.equal(result.status, 0)
+    assert.equal((await api('state')).total, 1)
+  })
+  await desktop(env, async (api) => {
+    const state = await api('state')
+    assert.equal(state.groups.length, 1)
+    const group = state.groups[0]
+    assert.deepEqual(group.members.sort(), [...recipients].sort())
+    assert.ok(recipients.every((id) => state.clients.some((c) => c.id === id && c.installed && c.active)))
+    const preview = await api('deskPreview', { agent: 'codex', cwd: project })
+    assert.match(preview.context, /本机测试通过/)
+    await api('remove', { id: group.id })
+    fresh(await api('state'))
+    assert.deepEqual(JSON.parse(readFileSync(config, 'utf8')), JSON.parse(original))
+    checkUnselected()
+  })
+  console.log('PASS selected configuration only, packaged hook, restart, shared context, clean disconnect')
+} finally {
+  await browser?.close()
+  const target = realpathSync(root)
+  if (dirname(target) === scratch && basename(target).startsWith('coagent-fresh-')) {
+    rmSync(target, { force: true, recursive: true, maxRetries: 4 })
+  }
+}

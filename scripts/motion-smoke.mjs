@@ -158,6 +158,8 @@ try {
   const page = await workspace('no-preference')
   const button = (name) => page.getByRole('button', { name, exact: true })
   await checkField(page)
+  await button('Codex').click()
+  await button('Claude Code').click()
   await checkWires(page, 2)
   await button('Claude Code').click()
   await checkWires(page, 1)
@@ -186,6 +188,8 @@ try {
   await page.locator('.app:not(.motionOff)').waitFor()
   await page.reload()
   await button('关闭动效').waitFor()
+  await button('Codex').click()
+  await button('Claude Code').click()
   for (const width of [768, 390, 360]) {
     await page.setViewportSize({ width, height: 844 })
     await page.waitForTimeout(350)

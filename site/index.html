@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="CoAgent 连接同一台 Windows 电脑上的 AI Agent。按项目共享记忆，在协作台指定下一位回答者。下载便携版，解压即用。"
+    />
+    <meta property="og:title" content="CoAgent · 换个 Agent，不用从头说。" />
+    <meta property="og:description" content="让 Codex、Claude Code 等本机 Agent 接续同一个项目。" />
+    <title>CoAgent · 换个 Agent，不用从头说。</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="preload" as="image" href="assets/loop.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('coagent-site-theme') || 'light'
+      } catch {}
+    </script>
+    <script defer src="site.js"></script>
+  </head>
+  <body>
+    <svg class="symbols" aria-hidden="true" width="0" height="0">
+      <defs>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></symbol>
+        <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+        <symbol id="windows" viewBox="0 0 24 24">
+          <path
+            fill="currentColor"
+            stroke="none"
+            d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"
+          />
+        </symbol>
+        <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9.1 9.1 0 1 0 10 10Z" /></symbol>
+        <symbol id="sun" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+        </symbol>
+        <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v16M5 12l7 7 7-7" /></symbol>
+        <symbol id="search" viewBox="0 0 24 24">
+          <circle cx="10.5" cy="10.5" r="7.5" />
+          <path d="m16 16 5 5" />
+        </symbol>
+        <symbol id="folder" viewBox="0 0 24 24">
+          <path d="M4 5h6l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" />
+        </symbol>
+      </defs>
+    </svg>
+    <div class="mast" id="top">
+      <canvas id="field" width="280" height="186" aria-hidden="true"></canvas>
+      <header class="wrap bar">
+        <a class="wordmark" href="#top"><img src="assets/mark.svg" alt="" width="42" height="42" />CoAgent</a>
+        <nav id="links" aria-label="主导航">
+          <a href="#demo">协作演示</a><a href="#agents">支持的 Agent</a><a href="#start">快速开始</a
+          ><a href="#faq">常见问题</a>
+        </nav>
+        <div class="actions">
+          <button class="theme" type="button" aria-label="切换到深色">
+            <svg class="day"><use href="#moon" /></svg><svg class="night"><use href="#sun" /></svg>
+          </button>
+          <a
+            class="github"
+            href="https://github.com/shaolq07/coagent"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub"
+            ><img src="assets/github.svg" width="21" height="21" alt="" /><span>GitHub</span
+            ><svg><use href="#external" /></svg
+          ></a>
+          <button
+            type="button"
+            class="menu"
+            aria-label="打开导航"
+            aria-expanded="false"
+            aria-controls="links"
+          >
+            <svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h18" /></svg>
+          </button>
+        </div>
+      </header>
+      <main class="wrap hero">
+        <div class="message">
+          <h1>换个 Agent，<br />不用从头说。</h1>
+          <p>CoAgent 让本机 Agent 共享项目记忆。<br class="wide" />Claude Code 定方案，Codex 接着写。</p>
+          <div class="calls">
+            <a class="download" download href="{{WIN}}"
+              ><svg><use href="#windows" /></svg>下载 Windows 版</a
+            >
+            <a class="try" href="#demo"
+              >试试协作 <svg><use href="#down" /></svg
+            ></a>
+          </div>
+          <p class="build">v{{VERSION}}  ·  Windows x64  ·  {{SIZE}} MB  ·  免安装</p>
+        </div>
+        <div class="sculpt" aria-hidden="true">
+          <svg class="traces" viewBox="0 0 900 600" fill="none" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="trace-fade">
+                <stop stop-color="currentColor" stop-opacity="0" />
+                <stop offset=".27" stop-color="currentColor" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <img src="assets/loop.png" width="1800" height="1200" alt="" fetchpriority="high" />
+        </div>
+      </main>
+      <div class="wrap lineup">
+        <div class="logos">{{LOGOS}}</div>
+        <a class="all" href="#agents"
+          >全部 {{COUNT}} 个 <svg><use href="#arrow" /></svg
+        ></a>
+      </div>
+    </div>
+    <section class="wrap demo" id="demo" aria-labelledby="demo-heading">
+      <div class="chapter">
+        <h2 id="demo-heading">同一个项目，<br />换谁接手？</h2>
+        <p>Claude Code 刚改完导出功能。选一位 Agent，看看它如何利用上一轮的决定。</p>
+        <div class="roles" role="group" aria-label="选择演示成员">
+          <button type="button" aria-pressed="true" data-role="codex">
+            <img src="assets/codex.svg" alt="" />让 Codex 复核<svg><use href="#arrow" /></svg>
+          </button>
+          <button type="button" aria-pressed="false" data-role="dsh">
+            <img src="assets/dsh.svg" alt="" />请 DSH 列测试点<svg><use href="#arrow" /></svg>
+          </button>
+          <button type="button" aria-pressed="false" data-role="antigravity">
+            <img src="assets/antigravity.svg" alt="" />用 Antigravity 写更新说明<svg>
+              <use href="#arrow" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="stage">
+        <div class="desk" data-ui>
+          <div class="deskTop">
+            <img src="assets/mark.svg" alt="" />协作台
+            <span
+              ><svg><use href="#folder" /></svg>账单导出</span
+            >
+          </div>
+          <div class="post">
+            <b><img src="assets/claude.svg" alt="" />Claude Code</b><small>已同步</small>
+            <p>导出格式已定为 CSV。第一行保留列名，金额统一显示两位小数。</p>
+          </div>
+          <div class="turn" aria-live="polite" aria-atomic="true">
+            <div class="question"><strong>@Codex</strong> 帮我复核这次改动。</div>
+            <div class="post reply">
+              <b><img src="assets/codex.svg" alt="" /><span>Codex</span></b>
+              <p>列名和金额格式都符合约定。还有一处边界情况，导出空账单时也应该保留标题行。</p>
+            </div>
+          </div>
+        </div>
+        <p class="note">交互演示使用示例对话，不会连接你的电脑或调用模型。</p>
+      </div>
+    </section>
+    <section class="directory" id="agents" aria-labelledby="agent-heading">
+      <div class="wrap">
+        <div class="spread">
+          <h2 id="agent-heading">支持的 Agent</h2>
+          <label class="search"
+            ><svg><use href="#search" /></svg
+            ><input
+              type="search"
+              id="searchBox"
+              aria-label="搜索 Agent"
+              placeholder="搜索名称或简称"
+              autocomplete="off"
+          /></label>
+        </div>
+        <div class="filters" role="group" aria-label="筛选接入能力">
+          <button type="button" data-kind="all" aria-pressed="true">全部 {{COUNT}}</button>
+          <button type="button" data-kind="direct" aria-pressed="false">可直接回复</button>
+          <button type="button" data-kind="history" aria-pressed="false">可导入历史</button>
+        </div>
+        <ul class="agentGrid">
+          {{AGENTS}}
+        </ul>
+        <div class="results">
+          <span aria-live="polite" id="count"></span
+          ><button id="expand" class="all" type="button">
+            展开全部 <svg><use href="#down" /></svg>
+          </button>
+        </div>
+        <p class="note">
+          后台直接回复限只读分析或无工具问答，需要兼容的本机命令行和有效登录。其他成员通过客户端接收任务。找不到常用工具时，可在桌面端手动添加支持
+          MCP 的客户端。
+        </p>
+      </div>
+    </section>
+    <section class="wrap start" id="start" aria-labelledby="start-heading">
+      <div class="guide">
+        <h2 id="start-heading">第一次互联</h2>
+        <ol>
+          <li>
+            <b>解压后打开 CoAgent</b>
+            <p>
+              先安装并登录两款 Agent。把 ZIP 完整解压到固定文件夹，双击 CoAgent.exe。便携版自带
+              Node.js，需自备模型额度。
+            </p>
+          </li>
+          <li>
+            <b>选择你要连接的 Agent</b>
+            <p>应用会自动检测本机客户端。勾选至少两位，保留「同一项目」或指定文件夹。</p>
+          </li>
+          <li>
+            <b>确认配置，开始接力</b>
+            <p>核对将要改动的文件并保存。按客户端提示完成授权，在同一项目里新建会话。</p>
+          </li>
+        </ol>
+        <a class="all" href="#download"
+          >下载便携版 <svg><use href="#down" /></svg
+        ></a>
+      </div>
+      <button class="product" type="button" aria-label="放大互联界面">
+        <img
+          class="screen day"
+          width="1440"
+          height="900"
+          loading="lazy"
+          src="assets/network.png"
+          alt="CoAgent 互联组预览，勾选 Codex 和 Claude Code 在同一项目共享记忆"
+        />
+        <img
+          class="screen night"
+          width="1440"
+          height="900"
+          loading="lazy"
+          src="assets/night.png"
+          alt="CoAgent 互联组深色界面"
+        />
+        <span
+          >查看大图 <svg><use href="#external" /></svg
+        ></span>
+      </button>
+      <dialog id="zoom" aria-label="界面大图">
+        <form method="dialog"><button aria-label="关闭大图">×</button></form>
+        <img alt="CoAgent 界面大图" />
+      </dialog>
+    </section>
+    <section class="wrap faq" id="faq" aria-labelledby="faq-heading">
+      <h2 id="faq-heading">常见问题</h2>
+      <div>
+        <details open>
+          <summary>我的对话会被传到云端吗？</summary>
+          <p>
+            CoAgent
+            将记忆索引以明文保存在本机。共享的上下文可能随你的提问发给接收方的模型服务。协作台发送前可以预览资料或取消「附带同组记忆」。在原客户端使用时，互联组的「自动加载」开关控制记忆注入。
+          </p>
+        </details>
+        <details>
+          <summary>检测到了，就代表连上了吗？</summary>
+          <p>
+            检测只说明找到了软件、命令、扩展或配置的痕迹。保存互联组后，在「连接检查」查看回调。首次使用可能需要登录、信任钩子或启用插件。
+          </p>
+        </details>
+        <details>
+          <summary>没找到我用的 Agent 怎么办？</summary>
+          <p>
+            确认客户端已安装并启动过。回到桌面端点「重新检测」，再试「添加
+            Agent」。非标准安装路径可能需要手动选择预设。JetBrains 和自定义 MCP 客户端需要首次手动配置。
+          </p>
+          <button class="directoryShot" type="button">
+            查看添加 Agent 界面<img
+              loading="lazy"
+              width="1350"
+              height="860"
+              src="assets/directory.png"
+              alt="按客户端名称筛选预设，勾选后添加到互联组"
+            />
+          </button>
+        </details>
+        <details>
+          <summary>每个 Agent 都能在协作台直接回答吗？</summary>
+          <p>
+            组内每个成员都能被 @。其中 {{DIRECT}}
+            个预设支持在命令行条件满足时后台回答，其他成员需要在原客户端领取和回传任务。模型调用使用你自己的账号和额度。
+          </p>
+        </details>
+        <details>
+          <summary>升级或卸载时，原来的记忆怎么办？</summary>
+          <p>
+            升级前先退出旧版托盘，保留本机数据目录。更换应用路径后需在每组重新配置，并检查开机启动。卸载前先解除互联，这会清除对应的共享索引，原客户端里的对话仍会保留。
+          </p>
+        </details>
+      </div>
+    </section>
+    <footer id="download">
+      <div class="wrap">
+        <div class="end">
+          <div>
+            <h2>把常用的 Agent 连起来。</h2>
+            <p>Windows x64 便携版 · v{{VERSION}} · {{SIZE}} MB · 未签名</p>
+          </div>
+          <div class="finalAction">
+            <a class="download" download href="{{WIN}}"
+              ><svg><use href="#windows" /></svg>下载 Windows 版</a
+            >
+            <a href="downloads/SHA256SUMS.txt" download>下载 SHA-256 校验文件</a>
+          </div>
+        </div>
+        <div class="foot">
+          <a class="wordmark" href="#top"
+            ><img src="assets/mark.svg" width="34" height="34" alt="" />CoAgent</a
+          >
+          <a href="https://github.com/shaolq07/coagent" rel="noopener" target="_blank">GitHub</a
+          ><a href="licenses.txt">开源许可</a>
+          <a href="#top">回到顶部 ↑</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

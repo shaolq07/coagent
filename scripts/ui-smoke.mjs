@@ -55,6 +55,10 @@ try {
   await page.locator('.app.night').waitFor()
   await page.reload()
   await button('切换到浅色').waitFor()
+  assert.ok(await button('建立互联').isDisabled())
+  await button('Codex').click()
+  await button('Claude Code').click()
+  await page.mouse.move(1, 1)
   await page.waitForTimeout(1000)
   await shot('dark-1440')
   const checkNativeCursor = async () => {
@@ -241,6 +245,8 @@ try {
   await page.reload()
   await button('建立互联').waitFor()
   const logs = join(home, '.cursor/projects/orchid/agent-transcripts')
+  await button('Codex').click()
+  await button('Claude Code').click()
   mkdirSync(logs, { recursive: true })
   writeFileSync(
     join(logs, 'conversation.jsonl'),

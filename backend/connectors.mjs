@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import {
+  accessSync,
+  constants,
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -94,7 +97,7 @@ function read(path) {
 }
 
 // Stage beside the target to keep replacement atomic, including on Windows.
-function replace(path, before, after, vault) {
+function replace(path, before, after, vault, rollback = false) {
   if (before === after) return
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const base = path + '.coagent-' + Date.now() + '-' + randomUUID()
@@ -102,7 +105,7 @@ function replace(path, before, after, vault) {
   const options = { flag: 'wx', mode: 0o600, flush: true }
   try {
     if (after !== null) writeFileSync(temp, after, options)
-    if (before !== null) {
+    if (before !== null && !rollback) {
       if (vault) mkdirSync(vault, { recursive: true, mode: 0o700 })
       writeFileSync(vault ? join(vault, basename(base) + '.bak') : base + '.bak', before, options)
     }
@@ -112,6 +115,24 @@ function replace(path, before, after, vault) {
   } finally {
     if (existsSync(temp)) unlinkSync(temp)
   }
+}
+
+// Preflight must not create directories or backups, even on a first install.
+function plannedFile(path, before, after) {
+  if (before !== after) {
+    let dir = dirname(path)
+    while (dirname(dir) !== dir && !statSync(dir, { throwIfNoEntry: false })) dir = dirname(dir)
+    if (!statSync(dir).isDirectory()) throw Error('配置目录不可用 ' + dir)
+    accessSync(dir, constants.W_OK)
+    if (before !== null) accessSync(path, constants.W_OK)
+  }
+  return { path, before, after }
+}
+
+function applyFile({ path, before, after }, rollback = false) {
+  const expected = rollback ? after : before
+  if (read(path) !== expected) throw Error('配置已被其他程序修改，请重试 ' + path)
+  replace(path, expected, rollback ? before : after, undefined, rollback)
 }
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -276,6 +297,11 @@ function manage(agent, home, command, action) {
   const current = agent === 'dsh' ? read(patch) : null
   const desired = agent === 'dsh' && !removing ? dshPatch(path) : null
   if (current !== null && current !== dshPatch(path)) throw new Error('DSH 的同名补丁已被修改，已保留原文件')
+  if (action === 'plan') {
+    const files = [plannedFile(path, before, after)]
+    if (agent === 'dsh') files.push(plannedFile(patch, current, desired))
+    return files
+  }
   if (action === 'inspect') {
     return { installed: before === after && current === desired, path, notice: notice(agent, path) }
   }
@@ -303,8 +329,11 @@ export function inspect(agent, home, command) {
 export function install(agent, home, command) {
   return manage(agent, home, command, 'install')
 }
+export function plan(agent, home, command) {
+  return manage(agent, home, command, 'plan')
+}
 export function uninstall(agent, home, command) {
   return manage(agent, home, command, 'remove')
 }
 
-export const hookFiles = { read, replace, parse, put, remove }
+export const hookFiles = { read, replace, parse, put, remove, plannedFile, applyFile }

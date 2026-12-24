@@ -2,10 +2,11 @@ import { statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { agents, standard, names, check, Store, groupConfig, scope, directory } from './store.mjs'
 import { bridgeFor, capabilities, enabled, inspectBridge, planBridges, applyBridge } from './bridges.mjs'
+import { hookFiles } from './connectors.mjs'
 import { readHistory } from './history.mjs'
 import {
   installed as clientsFor,
-  detect,
+  discover,
   register,
   unregister,
   config,
@@ -44,6 +45,7 @@ export class Service {
     this.data = data
     this.home = home
     this.store = new Store(data)
+    this.discovery = discover(home)
     this.desk = new Desk(this.store)
     this.cursors = new Map()
     this.sync = { running: false, count: 0, last: null, issues: [] }
@@ -56,7 +58,7 @@ export class Service {
     const { store: s, home } = this
     const groups = s.groups()
     const counts = s.all('SELECT agent,count(*) AS n FROM memory GROUP BY agent')
-    const clients = clientsFor(s).map((client) => {
+    const clients = clientsFor(s, this.discovery).map((client) => {
       const { id } = client
       const info = capabilities(id)
       const group = groups.find((g) => g.members.includes(id))
@@ -79,7 +81,9 @@ export class Service {
         delivered: s.one('SELECT at FROM delivery WHERE agent=? AND gid=?', id, group?.id || '')?.at,
         removable: !standard.includes(id),
         url: client.url,
-        detected: detect(home, client),
+        detected: !!this.discovery.get(id),
+        detection: this.discovery.get(id) || null,
+        discovered: !!client.discovered,
         count: counts.find((r) => r.agent === id)?.n || 0,
         ...status,
         contact,
@@ -105,22 +109,34 @@ export class Service {
     const groups = s.groups(),
       old = groups.find((g) => g.id === input.id)
     if (remove) check(old, '互联组不存在')
+    const available = clientsFor(s, this.discovery)
     const next = remove
       ? null
       : groupConfig(
           input,
           groups,
-          clientsFor(s).map((c) => c.id),
+          available.map((c) => c.id),
         )
     if (next)
       for (const r of next.roots)
         check(statSync(r, { throwIfNoEntry: false })?.isDirectory(), '指定的项目目录不存在')
     const activate = next && (next.live || next.inject) ? next.members.filter((a) => agents.includes(a)) : []
     const plan = planBridges(home, (id) => cli(this.data, home, id, 'hook'), old, next)
+    // A previous install can still own hooks at a different launcher path.
+    // Snapshot every target before touching any client, including DSH's patch.
+    const native = activate.flatMap((id) => {
+      try {
+        return config('plan', id, home, this.command(id))
+      } catch (e) {
+        throw Error(names[id] + ' · ' + e.message)
+      }
+    })
+    const paths = [...native, ...plan.install].map((f) => f.path)
+    const keys = process.platform === 'win32' ? paths.map((p) => p.toLowerCase()) : paths
+    check(new Set(keys).size === paths.length, '多个接入指向同一文件')
     if (preview) {
-      const paths = activate.map((id) => config('inspect', id, home, this.command(id)).path)
       return {
-        paths: [...new Set([...paths, ...plan.install.map((f) => f.path)].filter(Boolean))],
+        paths,
         detach: plan.detach.map((f) => f.path),
         warnings: plan.warnings,
       }
@@ -134,15 +150,26 @@ export class Service {
         applyBridge(file, this.data)
         written.push(file)
       }
-      for (const a of activate) {
-        const cmd = this.command(a)
-        const exists = config('inspect', a, home, cmd).installed
-        const result = config('install', a, home, cmd)
-        check(result.installed, names[a] + ' 配置失败')
-        if (!exists) installed.push(a)
+      for (const file of native) {
+        hookFiles.applyFile(file)
+        if (file.before !== file.after) installed.push(file)
       }
-      s.tx(() => (next ? s.save(next) : s.remove(old)))
+      for (const file of native)
+        check(hookFiles.read(file.path) === file.after, '配置已被其他程序修改，请重试 ' + file.path)
+      s.tx(() => {
+        if (!next) return s.remove(old)
+        for (const client of available)
+          if (client.discovered && next.members.includes(client.id)) register(s, { id: client.id })
+        s.save(next)
+      })
     } catch (e) {
+      for (const file of installed.reverse()) {
+        try {
+          hookFiles.applyFile(file, true)
+        } catch {
+          warnings.push(file.path)
+        }
+      }
       for (const file of written.reverse()) {
         try {
           applyBridge(file, this.data, true)
@@ -150,13 +177,7 @@ export class Service {
           warnings.push(file.path)
         }
       }
-      for (const a of installed)
-        try {
-          config('remove', a, home, this.command(a))
-        } catch {
-          warnings.push(names[a])
-        }
-      throw Error(e.message + (warnings.length ? '；未能移除配置 ' + warnings.join('、') : ''))
+      throw Error(e.message + (warnings.length ? '；请检查未能恢复的配置 ' + warnings.join('、') : ''))
     }
     if (old) this.desk.clear(old.id)
     for (const file of plan.detach) {
@@ -324,7 +345,7 @@ export class Service {
         }
         return this.desk.clear()
       case 'catalog':
-        return { items: directoryList(s, this.home) }
+        return { items: directoryList(s, this.home, this.discovery) }
       case 'addClient':
         return s.tx(() => register(s, p))
       case 'addClients': {
@@ -401,9 +422,15 @@ export class Service {
         )
         return config('remove', p.agent, this.home, this.command(p.agent))
       }
-      case 'scan':
+      case 'scan': {
+        const previous = new Set(clientsFor(s, this.discovery).map((c) => c.id))
+        this.discovery = discover(this.home)
+        const added = clientsFor(s, this.discovery)
+          .map((c) => c.id)
+          .filter((id) => !previous.has(id))
         void this.scan(true)
-        return {}
+        return { added }
+      }
       case 'list':
         return s.list(p)
       case 'pin':
@@ -428,7 +455,7 @@ export class Service {
       case 'preview':
         return { text: s.context(p.agent, p.cwd, 'preview', { preview: true }) }
       case 'mcp': {
-        const client = clientsFor(s).find((c) => c.id === p.agent)
+        const client = clientsFor(s, this.discovery).find((c) => c.id === p.agent)
         check(client, '未识别的 Agent')
         const [exe, ...args] = cli(this.data, this.home, p.agent, 'mcp')
         if (p.cwd) {

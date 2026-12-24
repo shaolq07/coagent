@@ -83,7 +83,7 @@ function edit(original, command, removing) {
 
 export function cursorConfig(action, home, command) {
   if (!isAbsolute(home)) throw new Error('请提供 Cursor 用户目录的绝对路径')
-  if (!['inspect', 'install', 'remove'].includes(action)) throw new Error('不支持的 Cursor 配置操作')
+  if (!['inspect', 'install', 'remove', 'plan'].includes(action)) throw new Error('不支持的 Cursor 配置操作')
   const dir = join(home, '.cursor')
   const path = join(dir, 'hooks.json')
   try {
@@ -93,6 +93,7 @@ export function cursorConfig(action, home, command) {
     const before = hookFiles.read(path)
     const removing = action === 'remove'
     const after = edit(before, command, removing)
+    if (action === 'plan') return [hookFiles.plannedFile(path, before, after)]
     if (action === 'inspect') return { path, installed: before === after, notice }
     hookFiles.replace(path, before, after)
     return { path, installed: !removing, notice: removing ? '请重新打开 Cursor。' : notice }

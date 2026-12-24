@@ -12,10 +12,14 @@
 
 ## 第一次使用
 
-1. 将 Windows x64 便携包完整解压到固定的个人目录，运行 `CoAgent.exe`。程序未签名，已包含 Node.js。本文介绍 v0.3.2 本地迭代，公开下载版本以发布页为准。
-2. 在 **Agent 互联** 页勾选 Codex 和 Claude Code，选择共享范围，检查历史导入、持续同步和自动加载三项开关。点击组名可以改名。
+本文介绍本地 v0.3.3。公开下载版本以发布页为准。适用 Windows x64，便携包未签名，内含 Node.js。使用者需自行安装并登录想连接的 Agent。可用本机 Edge 或默认浏览器打开界面。
+
+1. 将便携包完整解压到可写的固定个人目录，双击 `CoAgent.exe`。保留同目录下的运行环境、后端和界面文件。中文及空格可以使用，启动与数据路径应避免美元符、百分号、叹号和反引号。
+2. **Agent 互联** 会优先列出检测到的软件。首次恰好找到两款时会预先勾选，更多时可逐个选或点 **选中已检测项**。新装软件后点 **重新检测**。未识别的可以通过 **添加 Agent** 选择预设。选择共享范围，检查历史导入、持续同步和自动加载开关。
 3. 点击 **建立互联**，核对即将更新的文件并保存。重新打开客户端。在 Codex 的 `/hooks` 或对应设置里审核并信任 CoAgent 的钩子。更新命令或移动软件后可能需要重新审核。
 4. 在同一项目中用 Claude Code 正常工作一轮，再在 Codex 新建对话。试着问“上一次的工作停在哪里”。反向也可以。在 **连接检查** 中输入工作目录，预览各端将加载的内容并确认是否收到实际回调。
+
+检测查找本机命令、常见安装目录、编辑器扩展和配置痕迹。自定义路径可能漏检，卸载后保留的配置也可能被识别。只检测或预选不会接入客户端，保存后才会配置所选成员。登录、版本和授权仍需在对应客户端确认。
 
 初次导入可能需要时间。**共享记忆** 支持按内容、来源和项目搜索，可以置顶、添加或删除记录。置顶影响自动加载顺序。移除一条记录不会删除源客户端的原始对话。
 
@@ -51,7 +55,7 @@ PDF 支持翻页和缩放。图片、Markdown、文本、代码、CSV、TSV 和�
 
 打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。开启 **自动加载上下文**，点击 **建立互联** 或 **保存更改**，核对文件后点击 **确认并保存**，CoAgent 才会写入客户端配置。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
 
-v0.3.2 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
+v0.3.3 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
 
 | 接入方式 | 客户端 | 记忆如何交接 |
 | --- | --- | --- |
@@ -135,11 +139,19 @@ npm run package:win
 
 界面测试需先构建并安装 Chrome、Edge 或设置 `CHROME_PATH`。`npm run test:files` 验证本机文件预览、独立窗口和下载，追加 `-- --packaged` 可测试 Windows 包。已安装 Codex 和 Claude Code CLI 的开发机还可以运行 `npm run test:clients`。它用临时用户目录、本机模拟模型和合成对话，检查两个客户端实际发出的模型请求是否包含对方的上下文。Windows 打包需要系统 PowerShell、.NET Framework C# 编译器与 tar。详见 [第三方说明](docs/THIRD_PARTY.md)。
 
+## 构建发布网页
+
+在安装依赖的 Windows x64 开发机运行 `npm run release:win`。该命令打包桌面端，用临时 Windows 用户目录验证首次运行，然后生成并检查静态网页。不会向外部平台上传文件。
+
+- 给用户分发 `release/CoAgent-0.3.3-win-x64.zip`，校验文件在 `release/v0.3.3/SHA256SUMS.txt`。便携包内有中文入门说明 `START-HERE.txt`。
+- 直接打开 `release/v0.3.3/site/index.html` 预览成品。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的桌面包，执行 `npm run build:site` 和 `npm run test:site`。
+- 部署时解压 `release/CoAgent-site-0.3.3.zip`，将内容放在允许分发 Windows 压缩包的静态站点目录。保留 `index.html`、`assets/`、`downloads/` 及其它资源的相对位置。支持子目录部署。请确认托管服务允许单个约 39 MB 的文件。发布前检查下载包和校验文件，若要签名请在打包流程中完成并重新生成校验文件与网页。
+
 ## English
 
-CoAgent shares project memory between AI assistants on the same computer. Download and extract the complete unsigned Windows x64 release, then launch `CoAgent.exe`. The interface is in Simplified Chinese with light and dark themes. Select multiple clients under **添加 Agent**, choose the scope, review the proposed files and save the group. Approve any client prompts and start a new session in the same project. When upgrading, exit the old tray app and run **重新配置** for each group.
+CoAgent shares project memory between AI assistants on the same computer. Download and extract the complete unsigned Windows x64 release, then launch `CoAgent.exe`. The interface is in Simplified Chinese with light and dark themes. Install and sign in to your own clients first. CoAgent discovers local commands, desktop apps, extensions and profiles. Detection alone makes no changes to clients. Confirm the detected pair or select members manually, choose the scope, review the proposed files and save the group. Approve any client prompts and start a new session in the same project. When upgrading, exit the old tray app and run **重新配置** for each group.
 
-This guide covers the local v0.3.2 build. Check the releases page for the latest public version. The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
+This guide covers the local v0.3.3 build. Check the releases page for the latest public version. The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
 
 In **协作台**, choose a project and type `@` to address a single group member. Compatible local CLIs can answer directly. Other clients can receive a queued question through a hook or `coagent_inbox` and return an answer with a matching marker or `coagent_reply`. A handoff expires in one hour and does not start the recipient. Automatic context stays within the selected project. You can omit it for a turn, keep an explicit quote, or disable live sync to keep the exchange out of shared memory. Sending may incur model usage charges.
 

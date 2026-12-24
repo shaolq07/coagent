@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import {
   copyFileSync,
@@ -193,6 +194,10 @@ function publishLocal() {
     assert(!existsSync(target) || lstatSync(target).isFile(), '输出文件不能是链接或目录。')
     copyFileSync(join(stage, name), target)
   }
+  const checksum = createHash('sha256').update(readFileSync(archive)).digest('hex') + '  ' + filename + '\n'
+  const hashFile = join(release, 'v' + version, 'SHA256SUMS.txt')
+  assert(!existsSync(hashFile) || lstatSync(hashFile).isFile(), '校验文件路径不可为链接。')
+  writeFileSync(hashFile, checksum)
   console.log(
     '已验证 ' +
       files.length +
@@ -206,6 +211,8 @@ function publishLocal() {
 
 try {
   copyFileSync(join(root, 'LICENSE'), output('LICENSE'))
+  const start = readFileSync(join(root, 'docs/START-HERE.txt'), 'utf8')
+  writeFileSync(output('START-HERE.txt'), '\uFEFF' + start.replace(/\r?\n/g, '\r\n'))
   copyFileSync(join(root, 'docs/network.png'), output('docs/network.png'))
   copyFileSync(join(root, 'docs/night.png'), output('docs/night.png'))
   copyFileSync(join(root, 'docs/AGENTS.md'), output('docs/AGENTS.md'))

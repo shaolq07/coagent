@@ -1,6 +1,6 @@
 {
   "name": "coagent-local",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -17,6 +17,10 @@
     "test:motion": "node --disable-warning=ExperimentalWarning scripts/motion-smoke.mjs",
     "test:ui": "node --disable-warning=ExperimentalWarning scripts/ui-smoke.mjs",
     "test:files": "node --disable-warning=ExperimentalWarning scripts/files-smoke.mjs",
+    "test:first-run": "node --disable-warning=ExperimentalWarning scripts/first-run-smoke.mjs",
+    "build:site": "node scripts/site.mjs",
+    "test:site": "node scripts/site-smoke.mjs",
+    "release:win": "npm run package:win && npm run test:first-run && npm run build:site && npm run test:site",
     "test:clients": "node --disable-warning=ExperimentalWarning scripts/clients-smoke.mjs"
   },
   "dependencies": {

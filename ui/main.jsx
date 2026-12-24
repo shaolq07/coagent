@@ -145,18 +145,20 @@ const status = (c, g) =>
                       : c.detected
                         ? '已检测到'
                         : '未检测到'
-const blank = (data) => ({
-  name: data.groups.length ? '互联组 ' + (data.groups.length + 1) : '默认互联组',
-  members: data.clients
-    .filter((c) => !groupOf(data, c.id) && ['codex', 'claude'].includes(c.id))
-    .map((c) => c.id),
-  scope: 'project',
-  roots: [],
-  history: true,
-  live: true,
-  inject: true,
-  paused: false,
-})
+const detectionNames = { cli: '命令行', desktop: '桌面应用', extension: '扩展', profile: '本机配置' }
+function blank(data) {
+  const found = data.clients.filter((c) => c.detected && !groupOf(data, c.id))
+  return {
+    name: data.groups.length ? '互联组 ' + (data.groups.length + 1) : '默认互联组',
+    members: !data.groups.length && found.length === 2 ? found.map((c) => c.id) : [],
+    scope: 'project',
+    roots: [],
+    history: true,
+    live: true,
+    inject: true,
+    paused: false,
+  }
+}
 const rootText = (g) => g.roots.join('\n')
 const scopes = { project: '同一项目', custom: '指定目录', global: '全局共享' }
 const titles = {
@@ -224,7 +226,12 @@ function App() {
     const d = await api('state')
     if (n === serial.current) {
       put(d)
-      setDraft((old) => old || d.groups[0] || blank(d))
+      setDraft((old) => {
+        if (!old) return d.groups[0] || blank(d)
+        // A new, unsaved candidate can disappear after a rescan or catalog refresh.
+        const members = old.members.filter((id) => d.clients.some((c) => c.id === id))
+        return members.length === old.members.length ? old : { ...old, members }
+      })
     }
     return d
   }
@@ -304,9 +311,19 @@ function App() {
   const canAdd = d.clients.filter((c) => !groupOf(d, c.id)).length >= 2
   const doScan = () =>
     run(async () => {
-      await api('scan')
-      await refresh()
-      toast('已重新检测，正在核对已授权的历史记录')
+      const scan = await api('scan')
+      const next = await refresh()
+      if (!dirty && !draft.id && !next.groups.length) setDraft(blank(next))
+      const found = next.clients.filter((c) => c.detected)
+      toast(
+        scan?.added?.length
+          ? '新发现 ' +
+              next.clients
+                .filter((c) => scan.added.includes(c.id))
+                .map((c) => c.name)
+                .join('、')
+          : '在本机检测到 ' + found.length + ' 个 Agent，可在「Agent 互联」选择成员',
+      )
     })
   const addClient = () =>
     show({
@@ -317,8 +334,9 @@ function App() {
           Logo={Logo}
           add={async (p) => {
             const items = p.ids ? (await api('addClients', p)).items : [await api('addClient', p)]
-            await refresh()
-            change({ members: [...draft.members, ...items.map((c) => c.id)] })
+            const next = await refresh()
+            const kept = draft.members.filter((id) => next.clients.some((c) => c.id === id))
+            change({ members: [...new Set([...kept, ...items.map((c) => c.id)])] })
             close()
             go('network')
             toast(
@@ -369,6 +387,16 @@ function App() {
               {draft.scope === 'project' && '各项目分别建立本地索引，跨端只共享当前项目。'}
               {plan.paths.length ? '将自动配置下列文件。已有配置会先备份，首次使用可能需在客户端授权。' : ''}
             </p>
+            {picked.some((c) => !c.detected && c.mode !== 'manual') && (
+              <p>
+                未检测到{' '}
+                {picked
+                  .filter((c) => !c.detected && c.mode !== 'manual')
+                  .map((c) => c.name)
+                  .join('、')}
+                。保存仍可能为这些成员创建配置，请确认它们已安装。
+              </p>
+            )}
             {plan.paths.length > 0 && (
               <div className="fileList">
                 {plan.paths.map((p) => (
@@ -618,7 +646,7 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.3.2</small>
+            <small>v0.3.3</small>
           </div>
         </div>
       </aside>
@@ -697,16 +725,21 @@ function Builder({
 }) {
   const [renaming, rename] = useState(false)
   const [mapPage, setMapPage] = useState(0)
+  const ordered = [...d.clients].sort((a, b) => Number(b.detected) - Number(a.detected))
   const pages = Math.ceil(d.clients.length / 6)
   const size = Math.ceil(d.clients.length / pages)
   const current = Math.min(mapPage, pages - 1)
-  const visible = d.clients.slice(current * size, (current + 1) * size)
+  const visible = ordered.slice(current * size, (current + 1) * size)
   const list = useRef(),
     previous = useRef(d.clients.length)
   useEffect(() => {
     if (previous.current < d.clients.length) {
-      setMapPage(pages - 1)
-      list.current.scrollTop = list.current.scrollHeight
+      const index = ordered.findIndex((c) => c.id === draft.members.at(-1))
+      setMapPage(index > 0 ? Math.floor(index / size) : 0)
+      list.current.scrollTop =
+        index > 0
+          ? Math.max(0, list.current.children[index].offsetTop - list.current.children[0].offsetTop)
+          : 0
     }
     previous.current = d.clients.length
   }, [d.clients.length, pages])
@@ -719,6 +752,8 @@ function Builder({
     change({ members: chosen(a) ? draft.members.filter((x) => x !== a) : [...draft.members, a] })
   const count = draft.members.length
   const connected = active && !dirty && !active.paused
+  const detected = ordered.filter((c) => c.detected && !blocked(c.id))
+  const allDetected = detected.length > 0 && detected.every((c) => chosen(c.id))
   const picked = d.clients.filter((c) => chosen(c.id))
   const onlyMcp = count > 0 && picked.every((c) => c.mode === 'manual')
   const needsFolder = picked.filter((c) => c.projectOnly && (draft.inject || (draft.live && c.live)))
@@ -732,7 +767,18 @@ function Builder({
       <div className="title">
         <div>
           <h1>Agent 互联</h1>
-          <p>勾选需要互通的 Agent，在同一组内共享项目记忆。</p>
+          <p>
+            {active
+              ? '勾选需要互通的 Agent，在同一组内共享项目记忆。'
+              : !detected.length
+                ? '暂未检测到可加入的 Agent。安装后点「重新检测」，或手动添加已有客户端。'
+                : detected.length === 1
+                  ? '检测到 ' + detected[0].name + '，再添加一位成员即可建立互联。'
+                  : '本机检测到 ' +
+                    detected.length +
+                    ' 个可选成员。' +
+                    (count >= 2 ? '确认保存后才会配置所选成员。' : '选择至少两位，在同一项目共享记忆。')}
+          </p>
         </div>
         <div className="actions">
           <button disabled={busy} onClick={addClient}>
@@ -842,24 +888,33 @@ function Builder({
         <section className="panel">
           <div className="row">
             <h2>选择成员</h2>
-            <button
-              className="plain link"
-              onClick={() => {
-                const pool = d.clients.filter((c) => !blocked(c.id)).map((c) => c.id)
-                change({ members: pool.length === count ? [] : pool })
-              }}
-            >
-              {count === d.clients.filter((c) => !blocked(c.id)).length ? '取消全选' : '全选'}
-            </button>
+            {detected.length > 0 && (
+              <button
+                className="plain link"
+                onClick={() =>
+                  change({
+                    members: allDetected
+                      ? draft.members.filter((id) => !detected.some((c) => c.id === id))
+                      : [...new Set([...draft.members, ...detected.map((c) => c.id)])],
+                  })
+                }
+              >
+                {allDetected ? '取消已检测项' : '选中已检测项'}
+              </button>
+            )}
           </div>
           <div className="memberList" ref={list}>
-            {d.clients.map((c) => (
+            {ordered.map((c) => (
               <label key={c.id} className={'agent ' + (blocked(c.id) ? 'blocked' : '')}>
                 <Logo id={c.id} size={30} />
                 <span className="agentid">
                   <b>{c.name}</b>
                   <small>
-                    {blocked(c.id) ? '所属组 · ' + blocked(c.id).name : status(c, groupOf(d, c.id))}
+                    {blocked(c.id)
+                      ? '所属组 · ' + blocked(c.id).name
+                      : !groupOf(d, c.id) && c.detected
+                        ? '已检测到 · ' + (detectionNames[c.detection] || '本机')
+                        : status(c, groupOf(d, c.id))}
                   </small>
                 </span>
                 <span className="checkbox">

@@ -24,4 +24,4 @@ jobs:
       - run: npm run build
       - run: npm run test:ui
       - if: runner.os == 'Windows'
-        run: node scripts/package.mjs
+        run: npm run release:win

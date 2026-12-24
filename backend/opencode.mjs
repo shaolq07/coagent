@@ -12,6 +12,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
+import { hookFiles } from './connectors.mjs'
 
 function paths(home) {
   if (!isAbsolute(home)) throw Error('请提供用户目录的绝对路径')
@@ -152,7 +153,7 @@ export function openCodeConfig(action, home, command) {
   const { path } = paths(home)
   const notice = '重新启动 OpenCode 服务并发送一条提问。支持 OpenCode 1.18.29+ 和 2.x 的本地服务插件。'
   try {
-    if (!['inspect', 'install', 'remove'].includes(action)) throw Error('无效的 OpenCode 配置操作')
+    if (!['inspect', 'install', 'remove', 'plan'].includes(action)) throw Error('无效的 OpenCode 配置操作')
     if (lstatSync(dirname(path), { throwIfNoEntry: false })?.isSymbolicLink())
       throw Error('插件目录为链接，已停止写入。')
     const before = readPlugin(path)
@@ -167,6 +168,7 @@ export function openCodeConfig(action, home, command) {
         throw Error('无效的 OpenCode 回调参数')
       after = render(args)
     }
+    if (action === 'plan') return [hookFiles.plannedFile(path, before, after)]
     if (action === 'inspect') return { path, installed: before === after, notice }
     if (before !== after) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
