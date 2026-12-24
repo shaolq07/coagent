@@ -409,13 +409,20 @@ try {
   await button('Cursor').waitFor()
   assert.equal(await page.locator('.agent').count(), 6)
   await button('添加 Agent').click()
-  for (const name of ['Qwen Code', 'Gemini CLI']) {
+  const additions = ['Qwen Code', 'Gemini CLI']
+  for (const name of additions) {
     await page.getByLabel('搜索 Agent').fill(name)
     await button('添加 ' + name).click()
   }
   await button('添加所选 · 2').click()
+  // Adding clients refreshes the draft asynchronously. The directory field
+  // already exists behind the dialog and a premature fill can be overwritten.
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  for (const name of additions)
+    await page.getByRole('checkbox', { name, exact: true, checked: true }).waitFor({ state: 'attached' })
   await roots.fill(project)
   await autoLoad.check()
+  assert.equal(await roots.inputValue(), project)
   await button('建立互联').click()
   await page
     .locator('dialog .fileList')

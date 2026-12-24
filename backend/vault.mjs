@@ -38,7 +38,9 @@ function dpapi(input, protect) {
   const packaged =
     import.meta.filename === join(root, 'backend', 'main.mjs') &&
     process.execPath.toLowerCase() === join(root, 'node.exe').toLowerCase()
-  const data = input.toString('base64')
+  // One line per invocation. A hook or MCP host may keep inherited pipe
+  // handles open, so the helper must not require EOF to process a request.
+  const data = input.toString('base64') + '\n'
   const result = packaged
     ? pipe(join(root, 'CoAgent.exe'), [protect ? '--vault-seal' : '--vault-open'], data)
     : pipe(
@@ -55,14 +57,15 @@ function dpapi(input, protect) {
           '-Command',
           `
         $ErrorActionPreference = 'Stop'
-        Add-Type -AssemblyName System.Security
-        $bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())
+        [void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
+        $bytes = [Convert]::FromBase64String([Console]::In.ReadLine())
         $purpose = [Text.Encoding]::UTF8.GetBytes('CoAgent.Memory.v1')
         $out = [Security.Cryptography.ProtectedData]::${protect ? 'Protect' : 'Unprotect'}($bytes, $purpose, 'CurrentUser')
         [Console]::Out.Write([Convert]::ToBase64String($out))`,
         ],
         data,
       )
+  if (result.error?.code === 'ETIMEDOUT') throw Error('访问 Windows 用户密钥超时，请重试。')
   if (result.status !== 0 || !result.stdout)
     throw Error('无法访问 Windows 用户密钥。请使用原 Windows 账户重试。')
   return Buffer.from(result.stdout, 'base64')

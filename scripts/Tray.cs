@@ -42,7 +42,7 @@ internal sealed class Tray : ApplicationContext
             try
             {
                 bool seal = args[0] == "--vault-seal";
-                byte[] input = Convert.FromBase64String(Console.In.ReadToEnd());
+                byte[] input = Convert.FromBase64String(Console.In.ReadLine());
                 if (seal && input.Length != 32) throw new InvalidDataException();
                 byte[] purpose = System.Text.Encoding.UTF8.GetBytes("CoAgent.Memory.v1");
                 byte[] result = seal
