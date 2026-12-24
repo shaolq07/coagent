@@ -183,7 +183,13 @@ async function readFile(store, { gid, cwd, path }) {
   const dir = await checkedPath(absolute)
   requireFile((await stat(dir)).isDirectory(), '请选择本机上存在的项目目录。')
   const { group, root } = activeRoot(store, gid, dir)
-  const target = resolve(dir, requested)
+  // Windows may supply the selected project and an absolute link under the
+  // same 8.3 alias. Rebase only that verified directory onto its long name,
+  // before checking the target against the project and any nested roots.
+  const target =
+    win && isAbsolute(requested) && within(absolute, requested)
+      ? resolve(dir, relative(absolute, requested))
+      : resolve(dir, requested)
   requireFile(within(root, target) && relative(root, target))
   const file = await checkedPath(target)
   await verifyScope(group, root, file)

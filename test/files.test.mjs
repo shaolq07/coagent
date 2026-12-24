@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, linkSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  linkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, parse } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -48,6 +57,7 @@ test('previews local and encoded paths with Chinese characters, spaces and line 
   const file = write(path, raw)
   for (const link of [
     file,
+    realpathSync.native(file),
     file.replaceAll('\\', '/'),
     './' + path,
     encodeURI(path),
@@ -70,6 +80,17 @@ test('previews local and encoded paths with Chinese characters, spaces and line 
       },
       link,
     )
+  }
+})
+
+test('absolute links under the selected spelling still respect nested custom roots', async (t) => {
+  const { cwd, store, group, read, write } = fixture(t)
+  const nested = join(cwd, '内层 Project')
+  const file = write('内层 Project/file.txt')
+  store.save(groupConfig({ ...group, roots: [cwd, nested] }, [group]))
+  for (const link of [file, realpathSync.native(file), pathToFileURL(file).href]) {
+    assert.equal((await read(link, { cwd: nested })).name, 'file.txt')
+    await assert.rejects(read(link), /项目范围/)
   }
 })
 

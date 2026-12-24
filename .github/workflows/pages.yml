@@ -1,0 +1,63 @@
+name: CoAgent website
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --ignore-scripts
+      - name: Get the published Windows download and verify its checksum
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          zip="CoAgent-$version-win-x64.zip"
+          gh release download "$tag" --pattern "$zip" --pattern SHA256SUMS.txt --dir release
+          cd release
+          sha256sum "$zip" | cmp - SHA256SUMS.txt
+          mkdir "$tag"
+          mv SHA256SUMS.txt "$tag/"
+          unzip -q "$zip" CoAgent/dist/mark.svg CoAgent/licenses/NPM-LICENSES.txt -d "$tag"
+          echo "path=release/$tag/site" >> "$GITHUB_OUTPUT"
+      - name: Build and test the site and both download buttons
+        run: npm run build:site && npm run test:site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ steps.release.outputs.path }}
+
+  deploy:
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@v4

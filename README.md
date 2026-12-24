@@ -2,7 +2,7 @@
 
 **把同一台电脑上的 AI Agent 连到一起。** 在 Claude Code 里定好方案，换到 Codex 打开同一项目，新会话就能收到相关记忆。也可以直接在协作台输入 `@成员名`，让指定成员接着讨论。
 
-[下载 Windows x64 便携版](https://github.com/shaolq07/coagent/releases/latest) · [English](#english) · [MIT](LICENSE)
+[官网](https://shaolq07.github.io/coagent/) · [下载 Windows x64 便携版](https://github.com/shaolq07/coagent/releases/download/v0.3.3/CoAgent-0.3.3-win-x64.zip) · [版本记录与校验文件](https://github.com/shaolq07/coagent/releases/latest) · [English](#english) · [MIT](LICENSE)
 
 ![CoAgent 互联组编辑器，预览勾选 Codex 和 Claude Code 的效果](https://raw.githubusercontent.com/shaolq07/coagent/main/docs/network.png)
 
@@ -12,7 +12,7 @@
 
 ## 第一次使用
 
-本文介绍本地 v0.3.3。公开下载版本以发布页为准。适用 Windows x64，便携包未签名，内含 Node.js。使用者需自行安装并登录想连接的 Agent。可用本机 Edge 或默认浏览器打开界面。
+CoAgent v0.3.3 适用于 Windows x64。便携包未签名，内含 Node.js。使用者需自行安装并登录想连接的 Agent。可用本机 Edge 或默认浏览器打开界面。
 
 1. 将便携包完整解压到可写的固定个人目录，双击 `CoAgent.exe`。保留同目录下的运行环境、后端和界面文件。中文及空格可以使用，启动与数据路径应避免美元符、百分号、叹号和反引号。
 2. **Agent 互联** 会优先列出检测到的软件。首次恰好找到两款时会预先勾选，更多时可逐个选或点 **选中已检测项**。新装软件后点 **重新检测**。未识别的可以通过 **添加 Agent** 选择预设。选择共享范围，检查历史导入、持续同步和自动加载开关。
@@ -147,11 +147,13 @@ npm run package:win
 - 直接打开 `release/v0.3.3/site/index.html` 预览成品。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的桌面包，执行 `npm run build:site` 和 `npm run test:site`。
 - 部署时解压 `release/CoAgent-site-0.3.3.zip`，将内容放在允许分发 Windows 压缩包的静态站点目录。保留 `index.html`、`assets/`、`downloads/` 及其它资源的相对位置。支持子目录部署。请确认托管服务允许单个约 39 MB 的文件。发布前检查下载包和校验文件，若要签名请在打包流程中完成并重新生成校验文件与网页。
 
+GitHub Pages 使用 `CoAgent website` 工作流。将与 `package.json` 版本一致的 Windows ZIP 和 `SHA256SUMS.txt` 发布到 GitHub Release 后，在 Actions 中选择主分支运行该工作流。它会核对校验值、构建页面、测试实际下载，再部署到官网。日常推送不会自动更新官网。
+
 ## English
 
 CoAgent shares project memory between AI assistants on the same computer. Download and extract the complete unsigned Windows x64 release, then launch `CoAgent.exe`. The interface is in Simplified Chinese with light and dark themes. Install and sign in to your own clients first. CoAgent discovers local commands, desktop apps, extensions and profiles. Detection alone makes no changes to clients. Confirm the detected pair or select members manually, choose the scope, review the proposed files and save the group. Approve any client prompts and start a new session in the same project. When upgrading, exit the old tray app and run **重新配置** for each group.
 
-This guide covers the local v0.3.3 build. Check the releases page for the latest public version. The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
+This guide covers v0.3.3. [Visit the website](https://shaolq07.github.io/coagent/) or [view all releases](https://github.com/shaolq07/coagent/releases). The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
 
 In **协作台**, choose a project and type `@` to address a single group member. Compatible local CLIs can answer directly. Other clients can receive a queued question through a hook or `coagent_inbox` and return an answer with a matching marker or `coagent_reply`. A handoff expires in one hour and does not start the recipient. Automatic context stays within the selected project. You can omit it for a turn, keep an explicit quote, or disable live sync to keep the exchange out of shared memory. Sending may incur model usage charges.
 
