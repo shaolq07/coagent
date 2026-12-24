@@ -46,6 +46,20 @@ try {
   await page.goto(api.url)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const shot = async (name) => {
+    if (name === 'dark-1440' || name.startsWith('builder-')) {
+      assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), '/mark.svg')
+      const marks = await page
+        .locator('.brand img, .hub img')
+        .evaluateAll((imgs) =>
+          imgs.map(
+            (img) =>
+              img.getAttribute('src') === '/mark.svg' &&
+              getComputedStyle(img).filter === 'none' &&
+              img.width === img.height,
+          ),
+        )
+      assert.deepEqual(marks, [true, true])
+    }
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({ path: join(output, name + '.png'), fullPage: true })
   }

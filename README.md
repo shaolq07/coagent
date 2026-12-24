@@ -137,7 +137,7 @@ npm run test:motion
 npm run package:win
 ```
 
-界面测试需先构建并安装 Chrome、Edge 或设置 `CHROME_PATH`。`npm run test:files` 验证本机文件预览、独立窗口和下载，追加 `-- --packaged` 可测试 Windows 包。已安装 Codex 和 Claude Code CLI 的开发机还可以运行 `npm run test:clients`。它用临时用户目录、本机模拟模型和合成对话，检查两个客户端实际发出的模型请求是否包含对方的上下文。Windows 打包需要系统 PowerShell、.NET Framework C# 编译器与 tar。详见 [第三方说明](docs/THIRD_PARTY.md)。
+界面测试需先构建并安装 Chrome、Edge 或设置 `CHROME_PATH`。`npm run test:files` 验证本机文件预览、独立窗口和下载，追加 `-- --packaged` 可测试 Windows 包。已安装 Codex 和 Claude Code CLI 的开发机还可以运行 `npm run test:clients`。它用临时用户目录、本机模拟模型和合成对话，检查两个客户端实际发出的模型请求是否包含对方的上下文。Windows 打包需要系统 PowerShell、.NET Framework C# 编译器、tar 和 Edge 或 Chrome。构建时从 `public/mark.svg` 导出多尺寸 `CoAgent.ico` 并嵌入程序，应用和发布页共用同一图标。详见 [第三方说明](docs/THIRD_PARTY.md)。
 
 ## 构建发布网页
 

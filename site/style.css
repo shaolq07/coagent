@@ -133,16 +133,7 @@ svg {
   display: block !important;
 }
 [data-theme='dark']
-  :is(
-    .github img,
-    .wordmark img,
-    .deskTop > img,
-    .icon-cursor,
-    .icon-opencode,
-    .icon-goose,
-    .icon-copilot,
-    .icon-openhands
-  ) {
+  :is(.github img, .icon-cursor, .icon-opencode, .icon-goose, .icon-copilot, .icon-openhands) {
   filter: brightness(0) invert(1);
 }
 .wrap {

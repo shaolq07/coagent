@@ -121,16 +121,8 @@
   backdrop-filter: blur(22px) saturate(130%);
   color: var(--text);
 }
-.app .brand img,
-.app .hub img {
-  filter: hue-rotate(62deg) saturate(1.6);
-}
 .app .brand {
   letter-spacing: -0.8px;
-}
-.night .brand img,
-.night .hub img {
-  filter: brightness(0) invert(1) drop-shadow(0 1px 8px #aff6ff99);
 }
 .app header,
 .app aside,

@@ -17,6 +17,7 @@ import {
 import { isBuiltin } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
+import { writeWindowsIcon } from './windows-icon.mjs'
 import { pdfAssets, pdfNotices } from './pdf-assets.mjs'
 
 if (process.platform !== 'win32' || process.arch !== 'x64')
@@ -227,13 +228,18 @@ try {
   const packages = await bundleServer()
   await licenses(packages)
   copyFileSync(process.execPath, output('node.exe'))
+  const frames = await writeWindowsIcon(join(app, 'dist/mark.svg'), output('CoAgent.ico'))
   console.log('编译 Windows 托盘程序…')
   execFileSync(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-File', join(root, 'scripts/build-tray.ps1'), '-OutDir', app],
     { windowsHide: true, stdio: 'inherit' },
   )
-  assert(statSync(output('CoAgent.exe')).isFile())
+  const exe = readFileSync(output('CoAgent.exe'))
+  assert(
+    frames.every((frame) => exe.includes(frame)),
+    'Windows 程序内嵌的图标与应用不一致。',
+  )
   publishLocal()
 } finally {
   // Never clean an existing installation or any other process's staging area.

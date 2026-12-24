@@ -43,13 +43,37 @@ try {
   })
   await page.goto(url)
   const find = (s) => page.locator(s)
+  const checkBrand = async () => {
+    assert.equal(await page.title(), 'CoAgent · 跨 Agent 协作平台')
+    assert.equal(await find('meta[property="og:title"]').getAttribute('content'), await page.title())
+    assert.equal(await find('link[rel="icon"]').getAttribute('href'), 'assets/mark.svg')
+    assert.equal(
+      await find('h1')
+        .innerText()
+        .then((text) => text.replace(/\s+/g, '')),
+      '跨Agent协作平台',
+    )
+    assert.deepEqual(
+      await find('.wordmark img,.deskTop > img').evaluateAll((imgs) =>
+        imgs.map(
+          (img) => img.getAttribute('src') === 'assets/mark.svg' && getComputedStyle(img).filter === 'none',
+        ),
+      ),
+      [true, true, true],
+    )
+  }
   const header = async (width) => {
+    await checkBrand()
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),
       width,
       'Horizontal overflow at ' + width,
     )
     await page.evaluate(() => document.fonts.ready)
+    const heroLines = await find('.message h1, .message p:not(.build)').evaluateAll((items) =>
+      items.map((el) => Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight))),
+    )
+    assert.deepEqual(heroLines, [2, 2], 'Unexpected line break at ' + width)
     await page.screenshot({ path: '.local/site33-' + width + '.png', fullPage: true })
   }
   assert.equal(
@@ -69,6 +93,7 @@ try {
   await find('.theme').click()
   await page.reload()
   assert.equal(await find('html').getAttribute('data-theme'), 'dark')
+  await checkBrand()
   await page.screenshot({ path: '.local/site33-dark.png' })
   await find('.product').click()
   assert(await find('#zoom').isVisible())

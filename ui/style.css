@@ -909,6 +909,7 @@ article p {
   }
   .hub img {
     width: 30px;
+    height: 30px;
   }
   .node:after {
     content: '';

@@ -72,10 +72,12 @@ const notices = read('release/' + version + '/CoAgent/licenses/NPM-LICENSES.txt'
   .filter((s) => s.startsWith('@lobehub/') || s.startsWith('@fontsource/'))
 assert.equal(notices.length, 2)
 writeFileSync(out('licenses.txt'), [read('LICENSE'), ...notices].join('\n\n'))
-writeFileSync(
-  out('assets/mark.svg'),
-  read('public/mark.svg').replace('#146c77', '#5052df').replace('#16383f', '#2a3069'),
+const brand = readFileSync(join(root, 'public/mark.svg'))
+assert(
+  brand.equals(readFileSync(join(root, 'release', version, 'CoAgent/dist/mark.svg'))),
+  '图标有改动，请先重新打包 Windows 版。',
 )
+writeFileSync(out('assets/mark.svg'), brand)
 drawLoop(out('assets/loop.png'))
 const native = {
   codex: 'Codex',
