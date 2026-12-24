@@ -50,6 +50,11 @@ function fixture(t, policy = 'custom') {
   return { cwd, other, write, read, group, store }
 }
 
+test('missing in-project files report a recoverable missing link without revealing the path', async (t) => {
+  const { read } = fixture(t)
+  await assert.rejects(read('_work/Sample-Notes.pdf'), { message: '原链接指向的文件不存在。' })
+})
+
 test('previews local and encoded paths with Chinese characters, spaces and line markers', async (t) => {
   const { read, write, cwd } = fixture(t)
   const raw = '## 项目\r\n\r\n第一步'

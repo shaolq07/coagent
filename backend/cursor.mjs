@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { hookFiles } from './connectors.mjs'
 import { scope } from './store.mjs'
+import { nativeContext } from './resume.mjs'
 
 // Cursor's local Agents Window protocol. User hooks run in ~/.cursor, so use
 // only the absolute workspace root in the payload to determine project scope.
@@ -133,7 +134,7 @@ export function cursorHook(store, agent, input) {
     const at = Date.now()
     store.run('INSERT OR REPLACE INTO contact(agent,at,evt) VALUES(?,?,?)', agent, at, event)
     if (event === 'sessionStart') {
-      const context = store.context(agent, cwd, session)
+      const context = nativeContext(store, group, agent, cwd, session)
       return context ? { additional_context: context } : pass
     }
     // Only the two visible text fields are eligible, never attachments, tool

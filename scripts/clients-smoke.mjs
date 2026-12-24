@@ -3,7 +3,15 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -24,6 +32,13 @@ const first = 'codex-first-' + runId
 const second = 'claude-second-' + runId
 const third = 'codex-third-' + runId
 const control = 'codex-outside-' + runId
+const noRecall = 'claude-disabled-' + runId
+const anotherProject = 'claude-outside-' + runId
+// Each value exists only in one side of the synthetic Codex conversation.
+// Claude's prompt, the project directory and the turn labels contain neither.
+const decision = '首版只支持 CSV，暂不做 Excel。项目代号为青鹭-' + randomUUID()
+const reason = '因为旧系统只接收逗号分隔文件。确认编号为白桦-' + randomUUID()
+const recall = new Map()
 const secret = 'dummy-local-' + randomUUID()
 const reviewModel = 'gpt-oss:20b'
 const seen = new Map()
@@ -153,17 +168,28 @@ const mock = createServer(async (req, res) => {
       })
       return codex ? respondCodex(res, review.reply) : respondClaude(res, body, review.reply)
     }
-    const turn = (codex ? [control, third, first] : [second]).find((id) => prompt.includes(id))
+    const turn = (codex ? [control, third, first] : [anotherProject, noRecall, second]).find((id) =>
+      prompt.includes(id),
+    )
     if (turn) {
       const peer = turn === third || turn === control ? second : first
       const text = quote([body.input, body.messages, body.system, body.instructions])
+      // Observe the first model request for this fresh turn, before any
+      // tool calls or further messages could have supplied the information.
+      if (!codex && !recall.has(turn)) {
+        recall.set(turn, {
+          marker: text.includes('[CoAgent:memory]'),
+          decision: text.includes(decision),
+          reason: text.includes(reason),
+        })
+      }
       seen.set(turn, {
         marker: text.includes('[CoAgent:memory]'),
         question: text.includes('question-' + peer),
         answer: text.includes('reply-' + peer),
       })
     }
-    const answer = turn ? 'reply-' + turn : 'ok'
+    const answer = turn ? 'reply-' + turn + (turn === first ? ' ' + reason : '') : 'ok'
     if (codex) respondCodex(res, answer)
     else respondClaude(res, body, answer)
   } catch {
@@ -445,11 +471,19 @@ try {
   const codex = (id, cwd = project) =>
     run(
       'codex',
-      ['exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '--json', 'question-' + id],
+      [
+        'exec',
+        '--ephemeral',
+        '--skip-git-repo-check',
+        '--sandbox',
+        'read-only',
+        '--json',
+        'question-' + id + (id === first ? ' ' + decision : ''),
+      ],
       { ...options, cwd },
     )
   const [exe, ...args] = claudeCommand()
-  const claude = (id) =>
+  const claude = (id, cwd = project) =>
     run(
       exe,
       [
@@ -463,9 +497,9 @@ try {
         '1',
         '--model',
         'sonnet',
-        'question-' + id,
+        'question-' + id + ' 上一轮确定了什么方案？为什么？',
       ],
-      options,
+      { ...options, cwd },
     )
   for (const [client, turn] of [
     ['codex', first],
@@ -474,6 +508,7 @@ try {
   ]) {
     console.log('Running', client, 'with the loopback provider')
     await (client === 'codex' ? codex(turn) : claude(turn))
+    assert.equal(readdirSync(project).length, 0, 'The handoff must not depend on project files')
     const memory = service.store.list({ agent: client }).items.filter((item) => item.source === 'hook')
     assert.ok(
       memory.some((row) => row.role === 'user' && row.body.includes('question-' + turn)),
@@ -492,10 +527,29 @@ try {
         client + ' handoff failed',
       )
   }
+  assert.deepEqual(recall.get(second), { marker: true, decision: true, reason: true })
+  console.log(
+    'PASS Empty project: a fresh Claude request contained both the Codex decision and its rationale.',
+  )
   console.log('Checking a project outside the group')
   await codex(control, outside)
   assert.deepEqual(seen.get(control), { marker: false, question: false, answer: false })
   assert.equal(service.store.list({ query: control }).total, 0)
+  await claude(anotherProject, outside)
+  const absent = { marker: false, decision: false, reason: false }
+  assert.deepEqual(recall.get(anotherProject), absent)
+  assert.equal(service.store.list({ query: anotherProject }).total, 0)
+  service.configure({ ...group, inject: false })
+  while (service.sync.running) await wait(20)
+  assert.ok(service.store.list({ agent: 'codex', query: decision }).total > 0)
+  await claude(noRecall)
+  assert.deepEqual(recall.get(noRecall), absent)
+  assert.equal(readdirSync(project).length, 0)
+  console.log(
+    'PASS Neither the outside project nor the same project with auto-load disabled received the decision.',
+  )
+  service.configure(group)
+  while (service.sync.running) await wait(20)
   await checkReadOnlyRunner(options, url)
   service.configure({ id: group.id }, true)
   assert.equal(service.store.list().total, 0)

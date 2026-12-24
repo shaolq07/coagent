@@ -78,7 +78,7 @@ export class Desk {
     )
     return { project, items: rows.slice(0, 10), next: rows.length > 10 ? rows[9].id : null }
   }
-  prepare({ agent, cwd, replyTo, memory = false }) {
+  prepare({ agent, cwd, replyTo, memory = false, question, resume }) {
     check(
       typeof agent === 'string' && this.store.groups().some((g) => g.members.includes(agent)),
       '请选择已保存互联组中的成员',
@@ -116,15 +116,29 @@ export class Desk {
           answer: clean(job.answer).slice(0, 8000),
         })
     }
+    check(
+      resume == null || (memory === true && Number.isSafeInteger(resume) && resume > 0),
+      '请先勾选附带同组记忆并选择有效会话',
+    )
+    let sources = []
     const text =
       memory === true
-        ? this.store.context(agent, path, 'desk', { preview: true, desk: true, manual: true })
+        ? this.store.context(agent, path, 'desk', {
+            preview: true,
+            desk: true,
+            manual: true,
+            prompt: typeof question === 'string' ? question : '',
+            resume: resume ?? undefined,
+            onLoad(items) {
+              sources = items
+            },
+          })
         : ''
-    return { project, cwd: path, group: g, context: [text, quote].filter(Boolean).join('\n\n') }
+    return { project, cwd: path, group: g, context: [text, quote].filter(Boolean).join('\n\n'), sources }
   }
   preview(p) {
-    const { project, cwd, group, context } = this.prepare(p)
-    return { project, cwd, gid: group.id, context }
+    const { project, cwd, group, context, sources } = this.prepare(p)
+    return { project, cwd, gid: group.id, context, sources }
   }
   start(p) {
     const inbox = p.channel === 'inbox'
@@ -138,7 +152,7 @@ export class Desk {
       '请输入 1 至 8000 个字符的问题',
     )
     const { agent } = p
-    const { project, cwd, group: g, context } = this.prepare(p)
+    const { project, cwd, group: g, context, sources } = this.prepare(p)
     check(
       g.id === p.gid && context === p.context && cwd === p.path,
       '目录、互联组或记忆已更新，请重新查看后发送',
@@ -153,6 +167,7 @@ export class Desk {
       gid: g.id,
       replyTo: p.replyTo || '',
       memory: p.memory === true,
+      sources,
       channel: inbox ? 'inbox' : 'direct',
       question: p.question.trim(),
       start: clock(),

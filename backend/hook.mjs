@@ -1,4 +1,5 @@
 import { agents, scope } from './store.mjs'
+import { nativeContext } from './resume.mjs'
 export function handleHook(store, agent, input) {
   if (!agents.includes(agent) || !input) return
   if (
@@ -42,7 +43,10 @@ export function handleHook(store, agent, input) {
       return
     }
     if (evt === 'UserPromptSubmit') save('user', input.prompt)
-    const context = store.context(agent, cwd, session, { delta: evt === 'UserPromptSubmit' })
+    const context = nativeContext(store, g, agent, cwd, session, {
+      delta: evt === 'UserPromptSubmit',
+      prompt: input.prompt,
+    })
     if (!context) return
     if (google) return { injectSteps: [{ systemMessage: { systemMessage: context } }] }
     return { hookSpecificOutput: { hookEventName: evt, additionalContext: context } }

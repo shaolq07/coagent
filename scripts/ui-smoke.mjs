@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { join, dirname, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { directory } from '../backend/store.mjs'
+import { handleHook } from '../backend/hook.mjs'
 import { serve } from '../backend/server.mjs'
 const home = mkdtempSync(join(tmpdir(), 'coagent-ui-')),
   data = join(home, 'db')
@@ -111,15 +112,18 @@ try {
   const autoLoad = page.getByRole('switch', { name: /自动加载上下文/ })
   assert.equal(await page.getByLabel('共享范围').inputValue(), 'custom')
   assert.equal(await historyToggle.isChecked(), false)
-  assert.equal(await autoLoad.isChecked(), false)
+  assert.equal(await autoLoad.isChecked(), true)
   assert.ok(await button('建立互联').isDisabled())
   await roots.fill(project)
   await historyToggle.check()
-  await autoLoad.check()
   await button('Claude Code').click()
   assert.ok(await button('建立互联').isDisabled())
   await button('Claude Code').click()
   await button('建立互联').click()
+  await page
+    .getByRole('dialog')
+    .getByText(/随提问发往模型服务/)
+    .waitFor()
   await button('确认并保存').click()
   await button('去检查连接').click()
   await api.service.scan()
@@ -127,6 +131,15 @@ try {
   await button('预览上下文').first().click()
   await page.getByText(/Use the Orchid adapter/).waitFor()
   await page.keyboard.press('Escape')
+  assert.equal(await page.locator('.recall').count(), 0)
+  handleHook(api.service.store, 'codex', {
+    cwd: project,
+    session_id: 'ui-recall',
+    hook_event_name: 'SessionStart',
+  })
+  await page.locator('.recall').filter({ hasText: 'Claude Code' }).waitFor()
+  assert.match(await page.locator('.recall').innerText(), /上次返回给 Codex/)
+  assert.doesNotMatch(await page.locator('.recall').innerText(), /Use the Orchid adapter/)
   await button('共享记忆').click()
   await page.getByText('Use the Orchid adapter.').waitFor()
   await page.getByTitle('置顶', { exact: true }).first().click()
@@ -151,9 +164,31 @@ try {
   assert.equal(await page.getByLabel('附带同组记忆').isChecked(), false)
   await page.getByLabel('附带同组记忆').check()
   await page.locator('.deskContext').waitFor()
+  await page.locator('.deskContext summary').filter({ hasText: 'Claude Code' }).waitFor()
+  const sessions = page.getByLabel('接续会话', { exact: true })
+  await sessions.locator('option').filter({ hasText: 'Claude Code' }).first().waitFor({ state: 'attached' })
+  assert.equal(await sessions.inputValue(), '')
+  await sessions.selectOption({ index: 1 })
+  await button('下次在原客户端接续').click()
+  await button('取消指定').waitFor()
+  assert.equal(tasks.length, 0)
+  await page.getByLabel('附带同组记忆').uncheck()
+  await button('取消指定').click()
+  await button('取消指定').waitFor({ state: 'hidden' })
+  await page.getByLabel('附带同组记忆').check()
+  assert.equal(await sessions.inputValue(), '')
+  await sessions.selectOption({ index: 1 })
+  await page.setViewportSize({ width: 390, height: 850 })
+  await button('下次在原客户端接续').waitFor()
+  assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth))
+  await shot('resume-390')
+  await page.setViewportSize({ width: 1350, height: 860 })
+  await page.locator('.deskContext summary').filter({ hasText: 'Claude Code' }).waitFor()
+  await shot('resume-1350')
   await button('发送给 Codex').click()
   await button('停止任务').waitFor()
   assert.match(tasks[0].prompt, /Use the Orchid adapter/)
+  await page.locator('.taskPath').filter({ hasText: '附带记忆 · Claude Code' }).waitFor()
   assert.equal(await page.getByLabel('附带同组记忆').isChecked(), false)
   const response = [
     '已完成第一阶段的接口联调，建议**补测离线导入**。',
@@ -225,8 +260,17 @@ try {
   await button('新建互联组').click()
   await button('Antigravity').click()
   await button('DSH').click()
+  await page.getByLabel('共享范围').selectOption('global')
+  assert.equal(await autoLoad.isChecked(), false)
+  await page.getByLabel('共享范围').selectOption('custom')
+  await autoLoad.check()
   await roots.fill(project)
   await button('协作台').click()
+  await page
+    .getByRole('dialog')
+    .getByText(/Antigravity.*DeepSeek Harness/)
+    .first()
+    .waitFor()
   await button('保存并进入协作台').click()
   const recipientBox = page.getByLabel('协作任务')
   await page.getByLabel('协作项目目录').fill(project)
@@ -439,7 +483,7 @@ try {
   await button('建立互联').waitFor()
   assert.deepEqual(errors, [])
   console.log(
-    'UI smoke passed: responsive group selection, history, preview, pins, pause/resume, disconnect, reload, directory, paging, custom MCP, Cursor binding and removal',
+    'UI smoke passed: responsive group selection, session selection and cancellation, recall sources, history, preview, pins, pause/resume, disconnect, reload, directory, paging, custom MCP, Cursor binding and removal',
   )
 } finally {
   await browser?.close()

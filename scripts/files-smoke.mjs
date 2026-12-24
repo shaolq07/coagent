@@ -33,6 +33,12 @@ try {
   )
   const pdf = await fixture.pdf()
   writeFileSync(join(project, '资料 (第2版).pdf'), pdf)
+  const draft = 'demo/final/notes/_work/Sample-Notes.pdf'
+  mkdirSync(dirname(join(project, draft)), { recursive: true })
+  writeFileSync(join(project, draft), pdf)
+  writeFileSync(join(project, 'demo/final/notes/Sample-Notes.pdf'), 'different draft')
+  mkdirSync(join(project, 'b/_out'), { recursive: true })
+  writeFileSync(join(project, 'b/_out/result.md'), '## 正确的版本')
   await fixture.screenshot({ path: join(project, '结果.png') })
   await fixture.close()
   writeFileSync(join(project, '示例.csv'), '名称,数量\n"订单,一",17')
@@ -65,6 +71,8 @@ try {
     '**最新版本**（PDF，2 页）',
     '[点击打开 / 下载 资料.pdf](' + project.replaceAll('\\', '/') + '/资料 (第2版).pdf)',
     '[数据表](示例.csv) · [说明](记录.md) · [正文](结果.docx) · [图片](结果.png) · [源码](index.html) · [越界](../outside.txt)',
+    '**`_work/Sample-Notes.pdf`** 参见 `demo/final/notes/_work/coverage.md:5–7`',
+    '[同名](_out/result.md) 见 `a/_out/ref.txt` 和 `b/_out/ref.txt`',
   ].join('\n\n')
   for (const [role, text] of [
     ['user', '请把最新的结果发给我'],
@@ -145,6 +153,39 @@ try {
   await link('越界').click()
   await dialog.getByRole('alert').waitFor()
   assert.doesNotMatch(await dialog.innerText(), /other project/)
+  await dialog.getByLabel('文件路径').fill('记录.md')
+  await button('重新预览').click()
+  await dialog.locator('strong').filter({ hasText: '这是正文' }).waitFor()
+  await button('关闭预览').click()
+  await link('同名').click()
+  await dialog.getByRole('alert').waitFor()
+  assert.equal(await dialog.locator('.previewRetry button[type=button]').count(), 2)
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await button('b/_out/result.md').click()
+  await dialog.getByText('正确的版本').waitFor()
+  await button('关闭预览').click()
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await link('Sample-Notes.pdf').click()
+  await dialog.getByLabel('PDF 第 1 页').waitFor()
+  assert.ok((await dialog.locator('.viewerHead small').innerText()).includes(draft))
+  const windowEvent = page.context().waitForEvent('page')
+  await button('新窗口预览').click()
+  const draftPopup = await windowEvent
+  collect(draftPopup)
+  await draftPopup.getByLabel('PDF 第 1 页').waitFor()
+  assert.ok((await draftPopup.locator('.viewerHead small').innerText()).includes(draft))
+  const draftDownload = draftPopup.waitForEvent('download')
+  await draftPopup.getByRole('button', { name: '下载', exact: true }).click()
+  assert.deepEqual(readFileSync(await (await draftDownload).path()), pdf)
+  await draftPopup.close()
+  await button('关闭预览').click()
+  assert.deepEqual(
+    errors.filter(
+      (msg) => !msg.startsWith('Failed to load resource: the server responded with a status of 400'),
+    ),
+    [],
+  )
+  console.log('PASS scoped retry, manual choice and same-reply PDF path recovery through popup download')
   console.log(
     'PASS project-scoped file previews, offline PDF pages, detached window, original download, CSV, Markdown, DOCX, inert HTML, image, denied path',
   )

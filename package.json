@@ -1,6 +1,6 @@
 {
   "name": "coagent-local",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -22,7 +22,8 @@
     "build:site": "node scripts/site.mjs",
     "test:site": "node scripts/site-smoke.mjs",
     "release:win": "npm run package:win && npm run test:first-run && npm run build:site && npm run test:site",
-    "test:clients": "node --disable-warning=ExperimentalWarning scripts/clients-smoke.mjs"
+    "test:clients": "node --disable-warning=ExperimentalWarning scripts/clients-smoke.mjs",
+    "test:live": "node --disable-warning=ExperimentalWarning scripts/live-handoff.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.1",

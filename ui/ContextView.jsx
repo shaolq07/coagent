@@ -2,6 +2,11 @@ import React, { useState } from 'react'
 import { Markdown } from './Markdown'
 
 const roleNames = { user: '提问', assistant: '回答', note: '笔记' }
+export function sourceNames(sources, clients) {
+  return sources
+    .map(({ agent, count }) => (clients.find((c) => c.id === agent)?.name || agent) + ' ' + count + ' 条')
+    .join('、')
+}
 function parts(text) {
   const lines = text.split('\n')
   const blocks = []
@@ -41,6 +46,7 @@ export default function ContextView({ text, clients }) {
             <small>
               {clients.find((c) => c.id === item.from)?.name || item.from} ·{' '}
               {item.role === 'quote' ? '本次引用' : roleNames[item.role] || '留言'}
+              {item.kind && ' · ' + item.kind}
               {item.time && ' · ' + new Date(item.time).toLocaleString('zh-CN', { hour12: false })}
             </small>
             {item.project && <small className="contextProject">{item.project}</small>}

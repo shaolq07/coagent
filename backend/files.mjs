@@ -250,6 +250,11 @@ export async function readProjectFile(store, request) {
   } catch (error) {
     // Native filesystem errors often include the absolute path.
     if (error instanceof PreviewError) throw error
-    throw new PreviewError('找不到文件或无法读取，请检查文件位置和权限。')
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+      throw new PreviewError('原链接指向的文件不存在。')
+    if (['EACCES', 'EPERM', 'EBUSY'].includes(error.code))
+      throw new PreviewError('文件被占用或没有读取权限，请检查权限后重试。')
+    if (error instanceof URIError || error instanceof TypeError) throw new PreviewError('文件链接格式有误。')
+    throw new PreviewError('无法读取文件，请稍后重试。')
   }
 }

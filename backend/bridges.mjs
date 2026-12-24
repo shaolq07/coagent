@@ -7,6 +7,7 @@ import { guided } from './guided.mjs'
 import { agents, scope, check } from './store.mjs'
 import { catalog } from './catalog.mjs'
 import { hookFiles } from './connectors.mjs'
+import { nativeContext } from './resume.mjs'
 
 const all = Object.assign(Object.create(null), cli, ide, plugins, guided)
 export const bridgeFor = (id) => all[id]
@@ -158,7 +159,9 @@ export function handleBridge(store, id, input, extra, env = process.env) {
       }
     }
     const eligible = group.inject && (event === 'start' || (event === 'prompt' && b.promptContext !== false))
-    const context = eligible ? store.context(id, cwd, session, { delta: event === 'prompt' }) : ''
+    const context = eligible
+      ? nativeContext(store, group, id, cwd, session, { delta: event === 'prompt', prompt })
+      : ''
     const output = context ? b.encode(context, input) : undefined
     const evt = output
       ? '已返回上下文'

@@ -2,6 +2,7 @@ import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronLeft, ChevronRight, Download, FileText, Minus, Plus, X } from 'lucide-react'
 import Papa from 'papaparse'
 import { Markdown } from './Markdown'
+import { replyPaths } from './file-links.mjs'
 import './files.css'
 
 function decode(data) {
@@ -16,31 +17,67 @@ export const Reply = memo(function Reply({ text, id, api }) {
   return (
     <>
       <Markdown text={text} openFile={openFile} />
-      {request && <FileDialog api={api} request={request} close={() => setRequest(null)} />}
+      {request && <FileDialog api={api} text={text} request={request} close={() => setRequest(null)} />}
     </>
   )
 })
 
-function FileDialog({ api, request, close }) {
+function FileDialog({ api, request, text, close }) {
   const ref = useRef()
   const [file, setFile] = useState(null)
   const [error, fail] = useState('')
+  const [options, suggest] = useState([])
+  const [path, edit] = useState(request.path)
+  const [attempt, load] = useState(request)
+  function retry(value) {
+    const path = value.trim()
+    if (!path) return
+    edit(path)
+    fail('')
+    suggest([])
+    load({ id: request.id, path })
+  }
   useEffect(() => {
     const dialog = ref.current
     dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  useEffect(() => {
     let live = true
-    api('previewFile', request)
-      .then(({ data, ...meta }) => {
-        if (live) setFile({ ...meta, bytes: decode(data) })
-      })
-      .catch((e) => {
-        if (live) fail(e.message)
-      })
+    async function preview() {
+      let path = attempt.path
+      let result
+      try {
+        result = await api('previewFile', attempt)
+      } catch (e) {
+        // Also recognize the error returned by the 0.3.3 and 0.4.0 servers.
+        if (
+          !live ||
+          path !== request.path ||
+          !['原链接指向的文件不存在。', '找不到文件或无法读取，请检查文件位置和权限。'].includes(e.message)
+        )
+          throw e
+        const candidates = replyPaths(text, path)
+        if (!candidates.length) throw e
+        if (candidates.length > 1) {
+          suggest(candidates)
+          throw Error('这条回复提到了多个匹配目录，请选择要预览的路径。')
+        }
+        path = candidates[0]
+        edit(path)
+        result = await api('previewFile', { id: request.id, path })
+      }
+      if (!live) return
+      const { data, ...meta } = result
+      setFile({ ...meta, bytes: decode(data), resolved: path !== request.path ? path : '' })
+    }
+    preview().catch((e) => {
+      if (live) fail(e.message)
+    })
     return () => {
       live = false
-      dialog.close()
     }
-  }, [request])
+  }, [attempt, request, api, text])
   return (
     <dialog
       className="fileDialog"
@@ -61,7 +98,40 @@ function FileDialog({ api, request, close }) {
           </button>
           <FileText />
           <strong>{request.path.split(/[\\/]/).at(-1)}</strong>
-          {error ? <p role="alert">{error}</p> : <p role="status">正在读取项目文件…</p>}
+          {error ? (
+            <>
+              <p role="alert">{error}</p>
+              <form
+                className="previewRetry"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  retry(path)
+                }}
+              >
+                {options.map((option) => (
+                  <button type="button" key={option} onClick={() => retry(option)}>
+                    {option}
+                  </button>
+                ))}
+                <label>
+                  核对当前项目内的文件路径
+                  <input
+                    aria-label="文件路径"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={path}
+                    maxLength={8192}
+                    onChange={(e) => edit(e.target.value)}
+                  />
+                </label>
+                <button type="submit" className="primary" disabled={!path.trim()}>
+                  重新预览
+                </button>
+              </form>
+            </>
+          ) : (
+            <p role="status">正在读取项目文件…</p>
+          )}
         </div>
       )}
     </dialog>
@@ -136,9 +206,12 @@ function Viewer({ file, close }) {
     <div className="viewer">
       <div className="viewerHead">
         <FileText />
-        <div title={file.name}>
+        <div title={file.resolved || file.name}>
           <b>{file.name}</b>
-          <small>{size}</small>
+          <small>
+            {size}
+            {file.resolved && ' · ' + file.resolved}
+          </small>
         </div>
         {close && (
           <button

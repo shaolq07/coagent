@@ -112,6 +112,38 @@
   top: 12px;
   right: 12px;
 }
+.fileStatus .previewRetry {
+  width: min(100%, 570px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  text-align: left;
+  max-height: 58%;
+  overflow-y: auto;
+}
+.fileStatus .previewRetry label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.fileStatus .previewRetry input {
+  min-width: 0;
+  width: 100%;
+}
+.fileStatus .previewRetry button[type='button'] {
+  grid-column: 1 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: flex-start;
+  text-align: left;
+}
+@media (max-width: 620px) {
+  .fileStatus .previewRetry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .app .viewer .fileBar {
   justify-content: center;
   flex-wrap: wrap;

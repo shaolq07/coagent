@@ -1,7 +1,46 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { marked } from 'marked'
-import { parseMarkdown } from '../ui/file-links.mjs'
+import { parseMarkdown, replyPaths } from '../ui/file-links.mjs'
+
+test('abbreviated links keep the entire directory suffix and use sibling references from this reply', () => {
+  const message = [
+    '**`_work/Sample-Notes.pdf`**',
+    '`demo/final/notes/_work/coverage.md:5–12`',
+    '`demo/final/notes/_work/audit.json:1–20`',
+    '[另一份](demo/final/notes/Sample-Notes.pdf)',
+    '[其他](a/another_work/a.md)',
+  ].join('\n')
+  assert.deepEqual(replyPaths(message, '_work/Sample-Notes.pdf'), ['demo/final/notes/_work/Sample-Notes.pdf'])
+  assert.deepEqual(replyPaths(message, 'notes\\_work\\文件 A.pdf'), ['demo/final/notes/_work/文件 A.pdf'])
+  const two = '[甲](a/_work/notes.md) 和 `b\\_work\\notes.md:1:5`'
+  assert.deepEqual(replyPaths(two, './_work/new.md'), ['a/_work/new.md', 'b/_work/new.md'])
+})
+
+test('no guesses from filenames alone, non-local or unsafe paths or fenced examples', () => {
+  const message = '`src/_work/notes.md`'
+  for (const path of [
+    'notes.pdf',
+    '/foo/_work/doc.pdf',
+    '../_work/doc.pdf',
+    '_work/../doc.pdf',
+    '_work/%2e%2e/file.pdf',
+    'D:\\_work\\doc.pdf',
+  ]) {
+    assert.deepEqual(replyPaths(message, path), [])
+  }
+  const unrelated = [
+    '`../_work/test.md`',
+    '`D:/notes/_work/test.md`',
+    '`//server/share/_work/test.md`',
+    '[remote](https://example.com/_work/test.md)',
+    '',
+    '```',
+    'sample/_work/test.md',
+    '```',
+  ].join('\n')
+  assert.deepEqual(replyPaths(unrelated, '_work/doc.pdf'), [])
+})
 
 function files(text) {
   const refs = []

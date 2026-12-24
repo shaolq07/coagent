@@ -6,11 +6,14 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="CoAgent 连接同一台电脑上的 AI Agent。按项目共享记忆，在协作台指定下一位回答者。"
+      content="在 Codex 里定好方案，打开同一项目的 Claude Code，说一句「继续」。CoAgent 在本机按项目共享讨论、决定和下一步。"
     />
-    <meta property="og:title" content="CoAgent · 跨 Agent 协作平台" />
-    <meta property="og:description" content="连接电脑上的 AI Agent，按项目共享记忆，在协作台指定谁来回复。" />
-    <title>CoAgent · 跨 Agent 协作平台</title>
+    <meta property="og:title" content="CoAgent · 跨 Agent 无缝接续" />
+    <meta
+      property="og:description"
+      content="在 Codex 里定好方案，打开同一项目的 Claude Code，说一句「继续」。试试 CoAgent v{{VERSION}} 的双向接续。"
+    />
+    <title>CoAgent · 跨 Agent 无缝接续</title>
     <link rel="icon" href="assets/mark.svg" />
     <link rel="preload" as="image" href="assets/loop.png" />
     <link rel="stylesheet" href="style.css" />
@@ -54,7 +57,7 @@
       <header class="wrap bar">
         <a class="wordmark" href="#top"><img src="assets/mark.svg" alt="" width="42" height="42" />CoAgent</a>
         <nav id="links" aria-label="主导航">
-          <a href="#demo">协作演示</a><a href="#agents">支持的 Agent</a><a href="#start">快速开始</a
+          <a href="#demo">接续演示</a><a href="#agents">支持的 Agent</a><a href="#start">快速开始</a
           ><a href="#faq">常见问题</a>
         </nav>
         <div class="actions">
@@ -83,14 +86,14 @@
       </header>
       <main class="wrap hero">
         <div class="message">
-          <h1>跨 Agent<br />协作平台</h1>
-          <p>让电脑上的 Agent 共享项目记忆。<br />Claude Code 定方案，Codex 接着复核。</p>
+          <h1>跨 Agent<br />无缝接续</h1>
+          <p>在 Codex 里定好方案，<br />打开 Claude Code，说一句「继续」。</p>
           <div class="calls">
             <a class="download" download href="{{WIN}}"
               ><svg><use href="#windows" /></svg>下载 Windows 版</a
             >
             <a class="try" href="#demo"
-              >试试协作 <svg><use href="#down" /></svg
+              >试试接续 <svg><use href="#down" /></svg
             ></a>
           </div>
           <p class="build">v{{VERSION}}  ·  x64  ·  {{SIZE}} MB {{MAC_LINK}}</p>
@@ -119,17 +122,20 @@
     </div>
     <section class="wrap demo" id="demo" aria-labelledby="demo-heading">
       <div class="chapter">
-        <h2 id="demo-heading">同一个项目，<br />换谁接手？</h2>
-        <p>Claude Code 刚改完导出功能。选一位 Agent，看看它如何利用上一轮的决定。</p>
-        <div class="roles" role="group" aria-label="选择演示成员">
-          <button type="button" aria-pressed="true" data-role="codex">
-            <img src="assets/codex.svg" alt="" />让 Codex 复核<svg><use href="#arrow" /></svg>
+        <h2 id="demo-heading">只说「继续」，<br />它记得什么？</h2>
+        <p>项目里还没有文件，代号和导出格式只在对话里提过。试着改一下格式，或选另一位 Agent 接手。</p>
+        <div class="roles" role="group" aria-label="选择接手的 Agent">
+          <button type="button" aria-pressed="true" data-role="claude">
+            <img src="assets/claude.svg" alt="" />Claude Code<svg><use href="#arrow" /></svg>
+          </button>
+          <button type="button" aria-pressed="false" data-role="codex">
+            <img src="assets/codex.svg" alt="" />Codex<svg><use href="#arrow" /></svg>
           </button>
           <button type="button" aria-pressed="false" data-role="dsh">
-            <img src="assets/dsh.svg" alt="" />请 DSH 列测试点<svg><use href="#arrow" /></svg>
+            <img src="assets/dsh.svg" alt="" />DSH<svg><use href="#arrow" /></svg>
           </button>
           <button type="button" aria-pressed="false" data-role="antigravity">
-            <img src="assets/antigravity.svg" alt="" />用 Antigravity 写更新说明<svg>
+            <img src="assets/antigravity.svg" alt="" />Antigravity<svg>
               <use href="#arrow" />
             </svg>
           </button>
@@ -138,24 +144,32 @@
       <div class="stage">
         <div class="desk" data-ui>
           <div class="deskTop">
-            <img src="assets/mark.svg" alt="" />协作台
+            <img src="assets/mark.svg" alt="" />项目记忆
             <span
               ><svg><use href="#folder" /></svg>账单导出</span
             >
           </div>
-          <div class="post">
-            <b><img src="assets/claude.svg" alt="" />Claude Code</b><small>已同步</small>
-            <p>导出格式已定为 CSV。第一行保留列名，金额统一显示两位小数。</p>
+          <div class="post source">
+            <b><img src="assets/codex.svg" alt="" /><span>Codex</span></b
+            ><small>上一段对话</small>
+            <p>
+              记下了。项目代号「青鹭 27」，首版只支持
+              <select aria-label="更改上次约定的导出格式" id="format">
+                <option>CSV</option>
+                <option>JSON</option>
+              </select>
+              导出。下一步是写一句发布公告。
+            </p>
           </div>
           <div class="turn" aria-live="polite" aria-atomic="true">
-            <div class="question"><strong>@Codex</strong> 帮我复核这次改动。</div>
+            <div class="question"><span>Claude Code 新会话</span><strong>继续</strong></div>
             <div class="post reply">
-              <b><img src="assets/codex.svg" alt="" /><span>Codex</span></b>
-              <p>列名和金额格式都符合约定。还有一处边界情况，导出空账单时也应该保留标题行。</p>
+              <b><img src="assets/claude.svg" alt="" /><span>Claude Code</span></b>
+              <p>「青鹭 27」首版上线了，你可以将账单导出为 CSV 文件，方便在电子表格里核对每一笔收支。</p>
             </div>
           </div>
         </div>
-        <p class="note">交互演示使用示例对话，不会连接你的电脑或调用模型。</p>
+        <p class="note">这里使用示例对话，不连接你的电脑。Codex 与 Claude Code 已在空目录中通过双向实测。</p>
       </div>
     </section>
     <section class="directory" id="agents" aria-labelledby="agent-heading">
@@ -205,13 +219,13 @@
           </li>
           <li>
             <b>选择你要连接的 Agent</b>
-            <p>从自动检测到的客户端中勾选至少两位，指定一个测试项目目录。导入历史和自动加载默认关闭。</p>
+            <p>勾选两位成员并指定项目目录。新组默认同步后续问答并自动加载项目记忆，历史导入可单独开启。</p>
           </li>
           <li>
-            <b>确认配置，开始接力</b>
+            <b>打开同一项目，说「继续」</b>
             <p>
-              核对配置并保存，按客户端提示完成授权。在协作台 @
-              一位成员，需要接着讨论时勾选「本次附带同组记忆」。
+              保存并按客户端提示授权。等 Codex 回复后，在同一项目新开 Claude Code
+              会话，输入「继续」。在「连接检查」里可以核对记忆来源。
             </p>
           </li>
         </ol>
@@ -249,6 +263,22 @@
       <h2 id="faq-heading">常见问题</h2>
       <div>
         <details open>
+          <summary>打开同一个文件夹，为什么还需要 CoAgent？</summary>
+          <p>
+            两个 Agent
+            都能读到项目文件。还没写进文件的决定、放弃某个方案的理由和下一步，往往只留在对话里。CoAgent
+            会把相关摘录带到支持自动加载的新会话。长对话会截取，工具运行状态不会转移。
+          </p>
+        </details>
+        <details>
+          <summary>同时在做几件事，怎么指定接着哪段聊？</summary>
+          <p>
+            在协作台选择项目和接手的成员，勾选「本次附带同组记忆」，从最近 30
+            段对话中选一段。可以预览后直接发送，也可以点「下次在原客户端接续」。后者需要开启自动加载，24
+            小时内有效，只用一次。
+          </p>
+        </details>
+        <details>
           <summary>我的对话会被传到云端吗？</summary>
           <p>
             共享记忆、留言和转交任务的正文在本机加密。项目路径、时间、原客户端日志和备份仍可能包含隐私。提问、引用、附带的记忆及客户端读取的文件可能发往模型服务。协作台每次发送都需主动勾选才会附带同组记忆，原客户端的自动加载由互联组单独控制。
@@ -296,7 +326,7 @@
       <div class="wrap">
         <div class="end">
           <div>
-            <h2>把常用的 Agent 连起来。</h2>
+            <h2>接着上次的讨论，继续做。</h2>
             <p>Windows x64 便携版 · v{{VERSION}} · {{SIZE}} MB · 未签名</p>
             <div class="macDownloads">{{MAC_DOWNLOADS}}</div>
           </div>

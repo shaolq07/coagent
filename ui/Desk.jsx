@@ -12,7 +12,7 @@ import {
   CornerDownRight,
 } from 'lucide-react'
 import './desk.css'
-import ContextView from './ContextView'
+import ContextView, { sourceNames } from './ContextView'
 import { summary } from './Markdown'
 import { Reply } from './FileView'
 
@@ -45,7 +45,8 @@ export function FolderButton({ api, onPick, label = '选择文件夹', disabled 
   )
 }
 
-const empty = () => ({ question: '', replyTo: '', memory: false })
+const withoutMemory = { memory: false, resume: undefined }
+const empty = () => ({ question: '', replyTo: '', ...withoutMemory })
 const draftKey = (gid, path) => JSON.stringify([gid, path.trim()])
 const queued = (job) => job.state === 'queued' || job.state === 'delivered'
 const mainFolder = (g) => (g?.roots.length === 1 ? g.roots[0] : '')
@@ -111,6 +112,105 @@ function SyncedAnswers({ api, gid, cwd, members }) {
   )
 }
 
+// Remount on recipient or project changes. A late response must never
+// offer a session from the preceding project to the new recipient.
+function Sessions({ api, client, cwd, members, native, memory, resume, change, locked, revision, toast }) {
+  const [data, setData] = useState(null)
+  const [error, fail] = useState('')
+  const [saving, save] = useState(false)
+  const [update, reload] = useState(0)
+  const agent = client.id
+  useEffect(() => {
+    if (!memory && !native) return
+    let live = true
+    fail('')
+    api('deskSessions', { agent, cwd, includeItems: memory })
+      .then((list) => {
+        if (live) setData(list)
+      })
+      .catch((e) => {
+        if (live) fail(e.message)
+      })
+    return () => {
+      live = false
+    }
+  }, [agent, cwd, memory, native, client.recall?.at, revision, update])
+  const pending = data?.pending
+  const session = data?.items.find((s) => s.id === resume)
+  function label(item) {
+    const name = members.find((c) => c.id === item.agent)?.name || item.agent
+    const date = new Date(item.at).toLocaleString('zh-CN', {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+    return [name, date, summary(item.title || '未命名对话', 56)].join(' · ')
+  }
+  async function schedule(id) {
+    save(true)
+    fail('')
+    try {
+      const result = await api('resumeNext', { agent, cwd, resume: id })
+      setData((old) => ({ ...old, pending: result.pending }))
+      reload((n) => n + 1)
+      toast(id ? '已为 ' + client.name + ' 指定下次接续的对话' : '已取消指定接续')
+    } catch (e) {
+      fail(e.message)
+    } finally {
+      save(false)
+    }
+  }
+  if (!memory && !pending && !error) return null
+  return (
+    <div className="resumeTools">
+      {memory && (
+        <label>
+          接续会话
+          <select
+            aria-label="接续会话"
+            value={resume || ''}
+            disabled={locked || saving || !data}
+            onChange={(e) => change({ resume: Number(e.target.value) || undefined })}
+          >
+            <option value="">自动匹配 · 最近讨论与相关记忆</option>
+            {resume && !session && (
+              <option value={resume} disabled>
+                请重新选择会话
+              </option>
+            )}
+            {data?.items.map((s) => (
+              <option key={s.id} value={s.id}>
+                {label(s)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {native && memory && session && session.agent !== agent && pending?.id !== resume && (
+        <div>
+          <button className="plain link" disabled={saving || locked} onClick={() => schedule(resume)}>
+            下次在原客户端接续
+          </button>
+          <small>仅限 {client.name} 在本项目的下一次新会话，24 小时内有效。摘录可能发往模型服务。</small>
+        </div>
+      )}
+      {pending && (
+        <div role="status">
+          <small>
+            已为 {client.name} 指定下次接续 · {label(pending)}（24 小时内有效）
+          </small>
+          <button className="plain link" disabled={saving} onClick={() => schedule(null)}>
+            取消指定
+          </button>
+        </div>
+      )}
+      {error && <small role="alert">{error}</small>}
+    </div>
+  )
+}
+
 export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }) {
   const cache = session.current
   const initial = d.groups.find((g) => g.id === cache.group) || d.groups.find((g) => !g.paused) || d.groups[0]
@@ -123,7 +223,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   const client = members.find((c) => c.id === agent)
   const [cwd, setCwd] = useState(() => cache.locations.get(group) ?? mainFolder(g))
   const [form, update] = useState(() => cache.drafts.get(draftKey(group, cwd)) || empty())
-  const { question, memory, replyTo } = form
+  const { question, memory, replyTo, resume } = form
   const [info, setInfo] = useState(null)
   const [jobs, setJobs] = useState([])
   const [raw, setRaw] = useState('')
@@ -152,9 +252,11 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
       ...d.projects.filter((p) => p.gid === group).map((p) => p.project),
     ]),
   ]
-  const key = JSON.stringify([agent, cwd, replyTo, memory, group, g?.updated, g?.paused])
+  const location = JSON.stringify([agent, cwd, group, g?.updated, g?.paused])
+  const key = JSON.stringify([location, replyTo, memory, resume, memory && question])
+  const project = preview?.location === location ? preview.project : null
   const current = preview?.key === key ? preview : null
-  const thread = jobs.filter((j) => j.gid === group && current?.project === j.project)
+  const thread = jobs.filter((j) => j.gid === group && project === j.project)
   const waiting = thread.some((j) => queued(j) && j.agent === agent)
   const token = mention(question, members)
   const candidates = token && !token.error ? matching(members, token.fragment) : members
@@ -175,7 +277,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     cache.locations.set(group, cwd)
     const k = draftKey(group, cwd)
     // Consent to include memory only applies to this send and recipient.
-    if (question || replyTo || form.forward) cache.drafts.set(k, { ...form, agent, memory: false })
+    if (question || replyTo || form.forward) cache.drafts.set(k, { ...form, agent, ...withoutMemory })
     else cache.drafts.delete(k)
   }, [group, cwd, agent, form])
   useEffect(() => {
@@ -204,13 +306,13 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     if (!cwd.trim() || !ready) return
     const t = setTimeout(
       () =>
-        api('deskPreview', { agent, cwd: cwd.trim(), replyTo, memory })
+        api('deskPreview', { agent, cwd: cwd.trim(), replyTo, memory, resume, question })
           .then((p) => {
-            if (live) setPreview({ ...p, key })
+            if (live) setPreview({ ...p, key, location })
           })
           .catch((e) => {
             if (live) {
-              setPreview(null)
+              setPreview((old) => (old?.location === location ? { location, project: old.project } : null))
               setIssue(e.message)
             }
           }),
@@ -239,7 +341,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   }
   function selectRecipient(id) {
     setAgent(id)
-    if (id !== agent) change({ memory: false })
+    if (id !== agent) change(withoutMemory)
     if (token && !token.error) change({ question: token.body })
     setPick(false)
     highlight(0)
@@ -250,7 +352,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     const typed = mention(value, members)
     if (!composing && typed?.complete && typed.id) {
       setAgent(typed.id)
-      change({ question: typed.body, memory: typed.id === agent && memory })
+      change({ question: typed.body, ...(typed.id === agent ? {} : withoutMemory) })
     } else change({ question: value })
     setPick(false)
     highlight(0)
@@ -269,10 +371,11 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
         gid: group,
         context: current.context,
         memory,
+        resume,
         replyTo,
         question,
       })
-      change({ question: '', replyTo: '', memory: false })
+      change(empty())
       await poll()
       if (!direct) toast('已转交给 ' + client.name + '，等待客户端接收')
     } catch (e) {
@@ -296,7 +399,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
       body: '仅清除此项目的临时对话，并取消其中待回复的转交。已同步的共享记忆仍会保留。',
       confirm: '清空记录',
       ok: async () => {
-        await api('deskClear', { gid: group, project: current.project })
+        await api('deskClear', { gid: group, project })
         change({ replyTo: '' })
         await poll()
       },
@@ -464,7 +567,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
               aria-label="回复方式"
               disabled={locked}
               value={direct ? 'direct' : 'inbox'}
-              onChange={(e) => change({ forward: e.target.value === 'inbox' ? agent : '', memory: false })}
+              onChange={(e) => change({ forward: e.target.value === 'inbox' ? agent : '', ...withoutMemory })}
             >
               <option value="direct">直接回复</option>
               <option value="inbox">客户端转交</option>
@@ -516,7 +619,11 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
         <textarea
           ref={questionRef}
           aria-label="协作任务"
-          placeholder={'输入 @ 切换成员，或直接向 ' + client.name + ' 提问…'}
+          placeholder={
+            memory
+              ? '输入「继续」接着讨论，或提一个新问题…'
+              : '输入 @ 切换成员，或直接向 ' + client.name + ' 提问…'
+          }
           value={question}
           maxLength={8000}
           disabled={locked || !ready}
@@ -562,7 +669,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
                 type="checkbox"
                 checked={memory}
                 disabled={locked}
-                onChange={(e) => change({ memory: e.target.checked })}
+                onChange={(e) => change(e.target.checked ? { memory: true } : withoutMemory)}
               />
               本次附带同组记忆
             </label>
@@ -579,6 +686,22 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
             </button>
           )}
         </div>
+        {ready && project && (
+          <Sessions
+            key={location}
+            api={api}
+            client={client}
+            members={members}
+            cwd={cwd.trim()}
+            native={g.inject && client.canResume}
+            memory={memory}
+            resume={resume}
+            change={change}
+            locked={locked}
+            revision={d.total}
+            toast={toast}
+          />
+        )}
       </section>
       {token?.error && (
         <div className="deskError" role="alert">
@@ -587,7 +710,11 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
       )}
       {current?.context && (
         <details className="deskContext">
-          <summary>查看随任务发送的资料 · {current.context.length} 字符</summary>
+          <summary>
+            查看随任务发送的资料 ·{' '}
+            {current.sources?.length > 0 && sourceNames(current.sources, d.clients) + ' · '}
+            {current.context.length} 字符
+          </summary>
           <ContextView text={current.context} clients={d.clients} />
         </details>
       )}
@@ -651,6 +778,9 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
                   <small>{new Date(j.start).toLocaleTimeString('zh-CN', { hour12: false })}</small>
                 </div>
                 <small className="taskPath">{j.cwd}</small>
+                {j.sources?.length > 0 && (
+                  <small className="taskPath">附带记忆 · {sourceNames(j.sources, d.clients)}</small>
+                )}
                 <div className="taskQuestion">{j.question}</div>
                 {j.answer && (
                   <div className="taskAnswer">

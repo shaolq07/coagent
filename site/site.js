@@ -32,43 +32,41 @@ document.addEventListener('keydown', (e) => {
 })
 
 const roles = {
-  codex: [
-    'Codex',
-    '帮我复核这次改动。',
-    '列名和金额格式都符合约定。还有一处边界情况，导出空账单时也应该保留标题行。',
-  ],
-  dsh: [
-    'DeepSeek Harness',
-    '按刚才的约定列两项测试。',
-    '第一项，空账单导出的 CSV 只含标题行。第二项，金额 6.5 导出为 6.50，保留末尾的零。',
-  ],
-  antigravity: [
-    'Antigravity',
-    '写一段给用户的更新说明。',
-    '现在可以把账单导出为 CSV 了。打开文件就能看到每列的名称，所有金额都保留两位小数，方便对账。',
-  ],
+  claude: 'Claude Code',
+  codex: 'Codex',
+  dsh: 'DeepSeek Harness',
+  antigravity: 'Antigravity',
 }
 const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-for (const btn of $$('.roles button'))
-  btn.onclick = () => {
-    const id = btn.dataset.role
-    for (const b of $$('.roles button')) b.setAttribute('aria-pressed', String(b === btn))
-    const [name, question, answer] = roles[id]
-    const mention = document.createElement('strong')
-    mention.textContent = '@' + name
-    $('.turn .question').replaceChildren(mention, ' ' + question)
-    $('.reply img').src = 'assets/' + id + '.svg'
-    $('.reply span').textContent = name
-    $('.reply p').textContent = answer
-    if (!reduce.matches)
-      $('.turn').animate(
-        [
-          { opacity: 0.36, transform: 'translateY(4px)' },
-          { opacity: 1, transform: 'none' },
-        ],
-        { duration: 340, easing: 'ease-out' },
-      )
+const format = $('#format')
+function showHandoff(id) {
+  const source = id === 'codex' ? 'claude' : 'codex'
+  for (const b of $$('.roles button')) b.setAttribute('aria-pressed', String(b.dataset.role === id))
+  $('.source img').src = 'assets/' + source + '.svg'
+  $('.source span').textContent = roles[source]
+  $('.question span').textContent = roles[id] + ' 新会话'
+  $('.reply img').src = 'assets/' + id + '.svg'
+  $('.reply span').textContent = roles[id]
+  const value = format.value
+  const use = value === 'CSV' ? '在电子表格里核对每一笔收支' : '把每一笔收支导入自己的应用'
+  const answers = {
+    claude: '「青鹭 27」首版上线了，你可以将账单导出为 ' + value + ' 文件，方便' + use + '。',
+    codex: '「青鹭 27」现已发布，首版支持 ' + value + ' 账单导出，帮你' + use + '。',
+    dsh: '现在就用「青鹭 27」把账单导出为 ' + value + '，轻松' + use + '。',
+    antigravity: '「青鹭 27」首版正式上线，支持将账单一键导出为 ' + value + ' 文件。',
   }
+  $('.reply p').textContent = answers[id]
+  if (!reduce.matches)
+    $('.turn').animate(
+      [
+        { opacity: 0.36, transform: 'translateY(4px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 340, easing: 'ease-out' },
+    )
+}
+for (const btn of $$('.roles button')) btn.onclick = () => showHandoff(btn.dataset.role)
+format.onchange = () => showHandoff($('.roles [aria-pressed="true"]').dataset.role)
 let kind = 'all',
   expanded = false
 const list = $$('.agentGrid li'),

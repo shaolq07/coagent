@@ -17,6 +17,7 @@ import { openCodeHistory } from './opencode.mjs'
 import { cursorBuckets, bindCursor, cursorHistory } from './cursor-history.mjs'
 import { mcpConfig } from './mcp-config.mjs'
 import { Desk } from './desk.mjs'
+import { deskSessions, latestRecall, resumeNext } from './resume.mjs'
 import { readProjectFile } from './files.mjs'
 import { previewOffice } from './office.mjs'
 import { pickFolder, closePicker } from './picker.mjs'
@@ -73,12 +74,16 @@ export class Service {
         status = { installed: false, notice: e.message, invalid: true }
       }
       const contact = s.one('SELECT at,evt FROM contact WHERE agent=?', id)
+      const recall = latestRecall(s, id, group)
       return {
         id,
         name: client.name,
         ...info,
+        canResume: info.native,
+        recall,
         active: bridgeFor(id) ? enabled(id, group) : !!(info.native && group && (group.live || group.inject)),
-        delivered: s.one('SELECT at FROM delivery WHERE agent=? AND gid=?', id, group?.id || '')?.at,
+        delivered:
+          recall?.at ?? s.one('SELECT at FROM delivery WHERE agent=? AND gid=?', id, group?.id || '')?.at,
         removable: !standard.includes(id),
         url: client.url,
         detected: !!this.discovery.get(id),
@@ -304,6 +309,11 @@ export class Service {
         return pickFolder().then((path) => ({ path }))
       case 'deskStatus':
         return this.desk.status()
+      case 'deskSessions':
+        return deskSessions(s, p)
+      case 'resumeNext':
+        check(capabilities(p.agent).native, '该客户端暂不支持原生会话接续')
+        return resumeNext(s, p)
       case 'deskPreview':
         return this.desk.preview(p)
       case 'deskStart':

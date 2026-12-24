@@ -552,13 +552,32 @@ h2 {
   width: 100%;
   line-height: 1.85;
 }
+#format {
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  background-color: var(--page);
+  padding: 2px 5px;
+  border: 1px solid currentColor;
+  border-radius: 7px;
+  cursor: pointer;
+}
 .question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0 6%;
   padding: 16px 20px;
   background: var(--page);
   border-radius: var(--radius);
 }
+.question span {
+  color: var(--secondary);
+  font-size: 14px;
+}
 .question strong {
+  flex-shrink: 0;
   color: var(--accent);
   font-weight: 600;
   margin-right: 4px;
@@ -1087,7 +1106,9 @@ details:first-child {
   }
   .roles {
     margin-top: 14px;
-    gap: 0 14px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 8px;
   }
   .roles button {
     font-size: 15px;

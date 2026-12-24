@@ -63,14 +63,14 @@ try {
   const find = (s) => page.locator(s)
   assert(await find('.glints').isHidden(), 'Reduced motion should keep the still poster')
   const checkBrand = async () => {
-    assert.equal(await page.title(), 'CoAgent · 跨 Agent 协作平台')
+    assert.equal(await page.title(), 'CoAgent · 跨 Agent 无缝接续')
     assert.equal(await find('meta[property="og:title"]').getAttribute('content'), await page.title())
     assert.equal(await find('link[rel="icon"]').getAttribute('href'), 'assets/mark.svg')
     assert.equal(
       await find('h1')
         .innerText()
         .then((text) => text.replace(/\s+/g, '')),
-      '跨Agent协作平台',
+      '跨Agent无缝接续',
     )
     assert.deepEqual(
       await find('.wordmark img,.deskTop > img').evaluateAll((imgs) =>
@@ -138,14 +138,26 @@ try {
   await page.keyboard.press('Escape')
   await find('#zoom').waitFor({ state: 'hidden' })
   await find('.theme').click()
+  assert.equal(await find('.source span').innerText(), 'Codex')
+  assert.equal(await find('.reply span').innerText(), 'Claude Code')
+  assert.match(await find('.reply p').innerText(), /青鹭 27.*CSV/)
   for (const [id, name] of [
     ['dsh', 'DeepSeek Harness'],
     ['antigravity', 'Antigravity'],
     ['codex', 'Codex'],
+    ['claude', 'Claude Code'],
   ]) {
     await find('[data-role="' + id + '"]').click()
     assert.equal(await find('.reply span').innerText(), name)
-    assert.equal(await find('.question strong').innerText(), '@' + name)
+    assert.equal(await find('.source span').innerText(), id === 'codex' ? 'Claude Code' : 'Codex')
+    assert.equal(await find('.question span').innerText(), name + ' 新会话')
+    assert.equal(await find('.question strong').innerText(), '继续')
+    for (const choice of ['JSON', 'CSV']) {
+      await find('#format').selectOption(choice)
+      const reply = await find('.reply p').innerText()
+      assert.ok(reply.includes('青鹭 27') && reply.includes(choice))
+      assert.ok(!reply.includes(choice === 'JSON' ? 'CSV' : 'JSON'))
+    }
   }
   const visible = () => find('.agentGrid li:visible').count()
   const presets = ['codex', 'claude', 'antigravity', 'dsh', 'cursor', 'opencode', ...catalog.map((c) => c.id)]
@@ -179,12 +191,13 @@ try {
     if (name) assert.equal(await find('.agentGrid li:visible strong').innerText(), name)
   }
   await find('#searchBox').fill('')
-  await find('details:nth-of-type(3) summary').click()
+  const missingAgent = find('details:has(.directoryShot) summary')
+  await missingAgent.click()
   await find('.directoryShot').click()
   await checkZoom('directory.png')
   await find('#zoom button').click()
   await find('#zoom').waitFor({ state: 'hidden' })
-  await find('details:nth-of-type(3) summary').click()
+  await missingAgent.click()
   await find('details:last-child summary').click()
   assert(await find('details:last-child p').isVisible())
   await find('details:last-child summary').click()

@@ -6,7 +6,7 @@ import { WorkspaceFrame } from './WorkspaceFrame'
 import { Desk, FolderButton } from './Desk'
 import { summary } from './Markdown'
 import { Reply, FileWindow } from './FileView'
-import ContextView from './ContextView'
+import ContextView, { sourceNames } from './ContextView'
 import {
   PanelsTopLeft,
   Network,
@@ -156,7 +156,7 @@ function blank(data) {
     roots: [],
     history: false,
     live: true,
-    inject: false,
+    inject: true,
     paused: false,
   }
 }
@@ -165,7 +165,7 @@ const scopes = { project: '同一项目', custom: '指定目录', global: '全�
 const titles = {
   history: ['导入已有记忆', '读取所选 Agent 的本地历史对话'],
   live: ['持续同步', '自动记录后续提问和回复'],
-  inject: ['自动加载上下文', '在原客户端自动附带项目记忆，可能发往模型服务'],
+  inject: ['自动加载上下文', '在原客户端接续讨论，记忆可能发往模型服务'],
 }
 function Logo({ id, size = 28 }) {
   if (id && !icons[id])
@@ -216,6 +216,7 @@ function App() {
     [nav, toggleNav] = useState(false)
   const timer = useRef(),
     serial = useRef(0),
+    applied = useRef(0),
     [query, search] = useState(''),
     [filter, filterSet] = useState({})
   const toast = (text) => {
@@ -226,7 +227,10 @@ function App() {
   const refresh = async () => {
     const n = ++serial.current
     const d = await api('state')
-    if (n === serial.current) {
+    // A scheduled poll may start during save. Apply its predecessor until
+    // the newer response actually arrives, so Desk opens the saved group.
+    if (n > applied.current) {
+      applied.current = n
       put(d)
       setDraft((old) => {
         if (!old) return d.groups[0] || blank(d)
@@ -402,7 +406,7 @@ function App() {
             )}
             <p>
               {draft.inject
-                ? '已开启自动加载，记忆可能随提问发往模型服务。'
+                ? '已开启自动加载。支持的客户端会收到同组对话摘录，可能随提问发往模型服务。'
                 : '不自动注入记忆。协作台可逐次选择附带资料。'}
               {plan.paths.length ? '将自动配置下列文件。已有配置会先备份，首次使用可能需在客户端授权。' : ''}
             </p>
@@ -472,7 +476,13 @@ function App() {
               : null,
             body: (
               <>
-                <p>在同一项目新建会话，按客户端提示完成首次授权。可在「连接检查」查看最近一次回调。</p>
+                <p>按客户端提示完成首次授权，再到「连接检查」核对回调和记忆来源。</p>
+                {request.live &&
+                  request.inject &&
+                  !request.paused &&
+                  picked.filter((c) => c.canResume).length > 1 && (
+                    <p>完成一轮讨论后，换一位成员，在同一项目新开会话说「继续」。</p>
+                  )}
                 {draft.history && draft.members.includes('cursor') && (
                   <p>在 Cursor 一栏点击「绑定历史目录」，选择要导入的项目。</p>
                 )}
@@ -635,7 +645,7 @@ function App() {
             className="icon"
             aria-label="新建互联组"
             title={canAdd ? '新建互联组' : '至少需要两位未分组的成员'}
-            disabled={!canAdd}
+            disabled={!canAdd || busy}
             onClick={() => choose(blank(d))}
           >
             <Plus />
@@ -663,7 +673,7 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.4.0</small>
+            <small>v0.5.0</small>
           </div>
         </div>
       </aside>
@@ -791,7 +801,13 @@ function Builder({
           <h1>Agent 互联</h1>
           <p>
             {active
-              ? '勾选需要互通的 Agent，在同一组内共享项目记忆。'
+              ? active.live &&
+                active.inject &&
+                !active.paused &&
+                !dirty &&
+                picked.filter((c) => c.canResume).length > 1
+                ? '同一项目里，换一位成员新开会话，说「继续」即可接着讨论。'
+                : '勾选需要互通的 Agent，在同一组内共享项目记忆。'
               : !detected.length
                 ? '暂未检测到可加入的 Agent。安装后点「重新检测」，或手动添加已有客户端。'
                 : detected.length === 1
@@ -974,7 +990,10 @@ function Builder({
             <select
               aria-label="共享范围"
               value={draft.scope}
-              onChange={(e) => change({ scope: e.target.value })}
+              onChange={(e) => {
+                const scope = e.target.value
+                change(scope === 'global' ? { scope, inject: false } : { scope })
+              }}
             >
               {Object.entries(scopes).map(([key, value]) => (
                 <option key={key} value={key}>
@@ -1026,9 +1045,11 @@ function Builder({
                   <small>
                     {key === 'history' && picked.some((c) => !c.history)
                       ? '仅导入支持历史读取的成员记录'
-                      : key === 'live' && picked.some((c) => c.mode === 'hook')
-                        ? '按成员能力同步提问或回复'
-                        : desc}
+                      : key === 'inject' && draft.scope === 'global'
+                        ? '开启后，其他项目的记忆也可能发往模型服务'
+                        : key === 'live' && picked.some((c) => c.mode === 'hook')
+                          ? '按成员能力同步提问或回复'
+                          : desc}
                   </small>
                 </span>
                 <input
@@ -1360,7 +1381,7 @@ function Health({ d, run, show, refresh, removeClient }) {
           )}
         </label>
         <Paths d={d} />
-        <small>预览只读取当前索引，不向模型发送消息。收到回调仅表示钩子已运行。</small>
+        <small>预览只读取本机索引。回调表明钩子运行过，记忆来源显示它实际返回给客户端的资料。</small>
       </div>
       {d.clients.map((c) => {
         const g = groupOf(d, c.id)
@@ -1392,8 +1413,17 @@ function Health({ d, run, show, refresh, removeClient }) {
                       : '同步对话'}
                   </small>
                 )}
-                {c.delivered && <small>上次返回上下文 · {time(c.delivered)}</small>}
+                {!c.recall && c.delivered && <small>上次返回上下文 · {time(c.delivered)}</small>}
               </div>
+              {g && c.recall?.sources?.length > 0 && (
+                <div className="recall">
+                  <b>
+                    上次返回给 {c.name} · {time(c.recall.at)}
+                  </b>
+                  <small>记忆来源　{sourceNames(c.recall.sources, d.clients)}</small>
+                  <small>项目　{c.recall.project}</small>
+                </div>
+              )}
               {c.path && <code className="pre">{c.path}</code>}
               {(g || c.installed || c.invalid || !c.native) && <p>{c.notice}</p>}
               <div className="actions">
@@ -1447,7 +1477,15 @@ function Help({ d }) {
       {[
         [
           '第一次连接',
-          '勾选成员并选择项目文件夹。新组仅索引指定目录内的新记录。需要跨端自动接续时，请开启「自动加载上下文」，核对范围和文件后确认。选择「同一项目」会索引所有可识别项目。',
+          '勾选成员，选择项目文件夹，核对共享范围后保存。新组默认在指定目录内持续同步并自动加载上下文，历史导入默认关闭。已有组保留原来的开关。选择「同一项目」会索引所有可识别项目。',
+        ],
+        [
+          '跨 Agent 接续',
+          '完成一轮讨论后，在同一项目用另一位支持自动加载的成员新开会话，说「继续」。CoAgent 会提供相关对话摘录，长对话可能截断。打开「连接检查」核对最近回调、记忆来源和项目。',
+        ],
+        [
+          '指定接续哪段对话',
+          '在协作台选好项目和接收成员，勾选「本次附带同组记忆」，从「接续会话」选择一段对话。可以预览后提问，也可以点「下次在原客户端接续」。后者仅对同项目的下一次新会话生效，24 小时后过期，使用前可取消。',
         ],
         [
           '添加其他 Agent',
@@ -1463,7 +1501,7 @@ function Help({ d }) {
         ],
         [
           '验证自动交接',
-          '从 Codex 的 /hooks 或设置中信任 CoAgent 钩子。重开 Claude Code，在同一项目中正常工作。完成一轮后新建 Codex 会话，检查能否接续。点击「连接检查」查看回调和实际会注入的内容。',
+          '在 Codex 的 /hooks 或设置中核对并信任 CoAgent 钩子。在空项目里给 Codex 一个测试代号，要求不要写文件。在同一项目新开 Claude Code 会话，问刚才的代号。反过来也可以测试。',
         ],
         [
           '记忆与隐私',

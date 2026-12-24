@@ -163,6 +163,56 @@
   width: 15px;
   height: 15px;
 }
+.resumeTools {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.resumeTools label,
+.resumeTools > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.app .resumeTools select {
+  font-size: 13px;
+  padding: 3px 8px;
+  min-height: 32px;
+  min-width: 0;
+  flex: 1 1 215px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.app .resumeTools button {
+  min-height: 30px;
+  font-size: inherit;
+  padding: 0;
+}
+.resumeTools small,
+.recall,
+.deskContext summary {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.resumeTools [role='alert'] {
+  color: var(--negative);
+}
+.recall {
+  margin: 12px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--accent);
+  font-size: 13px;
+}
+.recall small {
+  display: block;
+  margin-top: 3px;
+}
 .cite {
   font-size: 13px;
   color: var(--muted);

@@ -121,3 +121,34 @@ export function parseMarkdown(text) {
   const tokens = markdown.lexer(text)
   return Object.assign(visit(tokens), { links: tokens.links })
 }
+
+// A reply may cite "exam/final/_work/audit.json:1–5" and abbreviate the
+// neighbouring PDF to "_work/paper.pdf". Only use directories present in
+// this answer. Never walk the filesystem or reduce a link to its basename.
+export function replyPaths(text, requested) {
+  function parts(value) {
+    if (!value || value.length > 4096 || /[:%?#<>|"*\x00-\x1f]/.test(value)) return
+    const items = value.replaceAll('\\', '/').replace(/^\.\//, '').split('/')
+    if (items.some((p) => !p || p === '.' || p === '..' || p.startsWith('~'))) return
+    return items
+  }
+  const target = parts(requested)
+  if (!target || target.length < 2 || !fileEnd.test(requested)) return []
+  const name = target.pop()
+  const found = new Set()
+  markdown.walkTokens(parseMarkdown(text), (token) => {
+    if (found.size >= 6) return
+    const value = token.type === 'localFile' ? token.path : token.type === 'codespan' ? token.text : ''
+    if (!value) return
+    const ref = value.replace(/:\d+(?:[-–—]\d+)?$/, '').replace(stripLocation, '')
+    const dir = /[\\/]$/.test(ref)
+      ? parts(ref.slice(0, -1))
+      : fileEnd.test(ref)
+        ? parts(ref)?.slice(0, -1)
+        : null
+    if (!dir || dir.length <= target.length) return
+    const offset = dir.length - target.length
+    if (target.every((part, i) => part === dir[offset + i])) found.add([...dir, name].join('/'))
+  })
+  return [...found]
+}
