@@ -95,11 +95,17 @@ try {
   assert.equal(await find('html').getAttribute('data-theme'), 'dark')
   await checkBrand()
   await page.screenshot({ path: '.local/site33-dark.png' })
+  // A lazy screenshot can still be decoding when the dialog opens on a cold browser.
+  const checkZoom = async (name) => {
+    const image = find('#zoom[open] img')
+    await image.waitFor({ state: 'visible' })
+    await image.evaluate((el) => el.decode())
+    assert((await image.getAttribute('src')).endsWith('/' + name))
+  }
   await find('.product').click()
-  assert(await find('#zoom').isVisible())
-  assert((await find('#zoom img').getAttribute('src')).endsWith('/night.png'))
+  await checkZoom('night.png')
   await page.keyboard.press('Escape')
-  assert(!(await find('#zoom').isVisible()))
+  await find('#zoom').waitFor({ state: 'hidden' })
   await find('.theme').click()
   for (const [id, name] of [
     ['dsh', 'DeepSeek Harness'],
@@ -136,8 +142,9 @@ try {
   await find('#searchBox').fill('')
   await find('details:nth-of-type(3) summary').click()
   await find('.directoryShot').click()
-  assert((await find('#zoom img').getAttribute('src')).endsWith('/directory.png'))
+  await checkZoom('directory.png')
   await find('#zoom button').click()
+  await find('#zoom').waitFor({ state: 'hidden' })
   await find('details:nth-of-type(3) summary').click()
   await find('details:last-child summary').click()
   assert(await find('details:last-child p').isVisible())
