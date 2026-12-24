@@ -7,6 +7,8 @@ const [mode = 'open', agent, dbPath, homePath, workspace] = process.argv.slice(2
 const home = resolve(homePath || process.env.COAGENT_HOME || homedir())
 const data = resolve(dbPath || process.env.COAGENT_DATA || join(home, '.coagent'))
 if (mode === 'hook') {
+  // The local desk already selected the context and records this turn.
+  if (process.env.COAGENT_DESK_DIRECT === '1') process.exit(0)
   // Hook errors must never block the host's turn. No network or UI dependency.
   let store
   try {

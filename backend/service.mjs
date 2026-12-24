@@ -290,6 +290,13 @@ export class Service {
         return this.desk.stop(p.id)
       case 'deskClear':
         check(!this.desk.active, '请先停止正在运行的任务')
+        if (p.gid || p.project) {
+          check(
+            typeof p.gid === 'string' && p.gid && typeof p.project === 'string' && p.project,
+            '请选择要清空的项目',
+          )
+          return this.desk.clear(p.gid, p.project)
+        }
         return this.desk.clear()
       case 'catalog':
         return { items: directoryList(s, this.home) }

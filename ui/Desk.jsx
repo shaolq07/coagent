@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
+  ChevronDown,
   ArrowRight,
   FolderOpen,
   Copy,
@@ -13,8 +14,7 @@ import {
 import './desk.css'
 import ContextView from './ContextView'
 
-const targets = { codex: 'Codex', claude: 'Claude Code' }
-const other = (id) => (id === 'codex' ? 'claude' : 'codex')
+import { mention, matching } from './mentions.mjs'
 const examples = ['梳理这个项目目前的进度和下一步', '复核最近的改动，指出需要补测的地方']
 export function FolderButton({ api, onPick, label = '选择文件夹', disabled = false }) {
   const [pending, setPending] = useState(false)
@@ -43,48 +43,83 @@ export function FolderButton({ api, onPick, label = '选择文件夹', disabled 
   )
 }
 
-export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
-  const groupOf = (id) => d.groups.find((g) => g.members.includes(id))
-  const defaultAgent = groupOf('codex')?.paused === false ? 'codex' : groupOf('claude') ? 'claude' : 'codex'
-  const [form, update] = useState(
-    () => session.current || { cwd: '', question: '', agent: defaultAgent, replyTo: '', memory: true },
+const empty = () => ({ question: '', replyTo: '', memory: true })
+const draftKey = (gid, path) => JSON.stringify([gid, path.trim()])
+const queued = (job) => job.state === 'queued' || job.state === 'delivered'
+const mainFolder = (g) => (g?.roots.length === 1 ? g.roots[0] : '')
+const promptOnly = new Set(['copilot', 'kiro', 'codebuddy', 'devin', 'openhands'])
+const channelName = (available) => (available ? '直接回复' : '客户端转交')
+
+export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }) {
+  const cache = session.current
+  const initial = d.groups.find((g) => g.id === cache.group) || d.groups.find((g) => !g.paused) || d.groups[0]
+  const [group, setGroup] = useState(initial?.id)
+  const g = d.groups.find((item) => item.id === group)
+  const members = (g?.members || []).map((id) => d.clients.find((c) => c.id === id)).filter(Boolean)
+  const [agent, setAgent] = useState(() =>
+    initial?.members.includes(cache.agent) ? cache.agent : initial?.members[0],
   )
-  const change = (patch) => update((old) => ({ ...old, ...patch }))
-  const [info, setInfo] = useState()
+  const client = members.find((c) => c.id === agent)
+  const [cwd, setCwd] = useState(() => cache.locations.get(group) ?? mainFolder(g))
+  const [form, update] = useState(() => cache.drafts.get(draftKey(group, cwd)) || empty())
+  const { question, memory, replyTo } = form
+  const [info, setInfo] = useState(null)
   const [jobs, setJobs] = useState([])
   const [preview, setPreview] = useState(null)
-  const [issue, setIssue] = useState('')
   const [error, fail] = useState('')
+  const [issue, setIssue] = useState('')
   const [pending, sending] = useState(false)
   const [revision, bump] = useState(0)
-  const questionRef = useRef(null)
+  const [pick, setPick] = useState(false)
+  const [index, highlight] = useState(0)
+  const questionRef = useRef()
   const serial = useRef(0)
-  const { agent, cwd, replyTo, memory, question } = form
-  const g = groupOf(agent)
   const active = jobs.find((j) => j.state === 'running')
+  const locked = pending || !!active
   const quoted = jobs.find((j) => j.id === replyTo)
-  const ready = g && !g.paused
+  const ready = g && !g.paused && !!client
   const available = info?.available[agent]
+  const direct = !!available && form.forward !== agent
   const paths = [
-    ...new Set([...(g?.roots || []), ...d.projects.filter((p) => p.gid === g?.id).map((p) => p.project)]),
+    ...new Set([
+      ...(g?.roots || []),
+      ...jobs
+        .filter((j) => j.gid === group)
+        .reverse()
+        .map((j) => j.cwd),
+      ...d.projects.filter((p) => p.gid === group).map((p) => p.project),
+    ]),
   ]
-  const key = JSON.stringify([agent, cwd, replyTo, memory, g?.id, g?.updated, g?.paused])
-  const valid = ready && available && preview?.key === key && !pending && !active && question.trim()
+  const key = JSON.stringify([agent, cwd, replyTo, memory, group, g?.updated, g?.paused])
+  const current = preview?.key === key ? preview : null
+  const thread = jobs.filter((j) => j.gid === group && current?.project === j.project)
+  const waiting = thread.some((j) => queued(j) && j.agent === agent)
+  const token = mention(question, members)
+  const candidates = token && !token.error ? matching(members, token.fragment) : members
+  const menu = !!(pick || (token && !token.error)) && !locked
+  const valid = ready && info && current && !locked && !token && question.trim() && (direct || !waiting)
+  const focus = () => requestAnimationFrame(() => questionRef.current?.focus())
+  const change = (patch) => update((old) => ({ ...old, ...patch }))
   const poll = async () => {
     const n = ++serial.current
-    const result = await api('deskList')
-    if (serial.current === n) setJobs(result.jobs)
+    const r = await api('deskList')
+    if (n === serial.current) setJobs(r.jobs)
   }
+  const frequent = !!(active || d.running || jobs.some(queued))
+  const activity = jobs.map((j) => j.id + j.state).join(',')
   useEffect(() => {
-    session.current = form
-  }, [form, session])
+    cache.group = group
+    cache.agent = agent
+    cache.locations.set(group, cwd)
+    const k = draftKey(group, cwd)
+    if (question || replyTo || !memory || form.forward) cache.drafts.set(k, { ...form, agent })
+    else cache.drafts.delete(k)
+  }, [group, cwd, agent, form])
   useEffect(() => {
     let live = true
     api('deskStatus')
       .then((s) => {
-        if (!live) return
-        setInfo(s)
-        update((f) => (f.cwd ? f : { ...f, cwd: s.recent || (g?.roots.length === 1 && g.roots[0]) || '' }))
+        if (live) setInfo(s)
       })
       .catch((e) => fail(e.message))
     poll().catch((e) => fail(e.message))
@@ -94,15 +129,14 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
     }
   }, [revision])
   useEffect(() => {
-    const t = setInterval(() => poll().catch((e) => fail(e.message)), active || d.running ? 850 : 30000)
+    const t = setInterval(() => poll().catch((e) => fail(e.message)), frequent ? 950 : 20000)
     return () => clearInterval(t)
-  }, [active?.id, d.running])
+  }, [frequent])
   useEffect(() => {
     if (jobs.length && !active) refresh().catch(() => {})
-  }, [jobs.at(-1)?.state])
+  }, [activity])
   useEffect(() => {
     let live = true
-    setPreview(null)
     setIssue('')
     if (!cwd.trim() || !ready) return
     const t = setTimeout(
@@ -112,32 +146,71 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
             if (live) setPreview({ ...p, key })
           })
           .catch((e) => {
-            if (live) setIssue(e.message)
+            if (live) {
+              setPreview(null)
+              setIssue(e.message)
+            }
           }),
-      220,
+      180,
     )
     return () => {
       live = false
       clearTimeout(t)
     }
-  }, [key, revision, jobs.at(-1)?.state, d.total])
-  const send = async () => {
+  }, [key, revision, activity, d.total])
+  useEffect(() => {
+    if (menu) document.getElementById('recipient-' + index)?.scrollIntoView({ block: 'nearest' })
+  }, [menu, index])
+  function switchProject(next, path) {
+    const id = next.id
+    const draft = cache.drafts.get(draftKey(id, path))
+    const target = draft?.agent || (next.members.includes(agent) ? agent : next.members[0])
+    const reset = next.members.includes(target) ? target : next.members[0]
+    setGroup(id)
+    setAgent(reset)
+    setCwd(path)
+    update(draft || empty())
+    fail('')
+    setPick(false)
+    highlight(0)
+  }
+  function selectRecipient(id) {
+    setAgent(id)
+    if (token && !token.error) change({ question: token.body })
+    setPick(false)
+    highlight(0)
+    fail('')
+    focus()
+  }
+  function typeQuestion(value, composing = false) {
+    const typed = mention(value, members)
+    if (!composing && typed?.complete && typed.id) {
+      setAgent(typed.id)
+      change({ question: typed.body })
+    } else change({ question: value })
+    setPick(false)
+    highlight(0)
+    fail('')
+  }
+  async function send() {
     if (!valid) return
     sending(true)
     fail('')
     try {
       await api('deskStart', {
         agent,
+        channel: direct ? 'direct' : 'inbox',
         cwd: cwd.trim(),
-        path: preview.cwd,
-        gid: g.id,
-        context: preview.context,
+        path: current.cwd,
+        gid: group,
+        context: current.context,
         memory,
         replyTo,
         question,
       })
       change({ question: '', replyTo: '' })
       await poll()
+      if (!direct) toast('已转交给 ' + client.name + '，等待客户端接收')
     } catch (e) {
       fail(e.message)
       bump((v) => v + 1)
@@ -145,10 +218,9 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
       sending(false)
     }
   }
-  const focus = () => requestAnimationFrame(() => questionRef.current?.focus())
-  const stop = async () => {
+  const stop = async (job) => {
     try {
-      await api('deskStop', { id: active.id })
+      await api('deskStop', { id: job.id })
       await poll()
     } catch (e) {
       fail(e.message)
@@ -156,129 +228,249 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
   }
   const clear = () =>
     show({
-      title: '清空协作台记录？',
-      body: '清空本次服务中所有项目的临时对话。已同步的共享记忆仍会保留，可在「共享记忆」中单独删除。',
+      title: '清空此项目的协作记录？',
+      body: '仅清除此项目的临时对话，并取消其中待回复的转交。已同步的共享记忆仍会保留。',
       confirm: '清空记录',
       ok: async () => {
-        await api('deskClear')
+        await api('deskClear', { gid: group, project: current.project })
         change({ replyTo: '' })
         await poll()
       },
     })
-  const cite = (job, target) => {
-    change({
-      agent: target,
-      cwd: job.cwd,
-      replyTo: job.id,
-      question:
-        question || (target === job.agent ? '' : '请独立复核这份回答，说明哪些结论有依据、哪些还需要验证。'),
-    })
-    fail('')
-    focus()
+  const prepareDraft = (job, target, retry = false) => {
+    const next = retry
+      ? {
+          question: job.question,
+          replyTo: job.replyTo,
+          memory: job.memory,
+          forward: job.channel === 'inbox' ? target : '',
+        }
+      : {
+          question: target === job.agent ? '' : '请独立复核这份回答，说明哪些结论有依据、哪些还需要验证。',
+          replyTo: job.id,
+          memory,
+        }
+    const apply = () => {
+      setAgent(target)
+      setCwd(job.cwd)
+      update(next)
+      setPick(false)
+      fail('')
+      focus()
+    }
+    if (question.trim() || replyTo)
+      show({
+        title: '替换当前草稿？',
+        body: '将替换还没有发送的内容。你可以先取消并保留原稿。',
+        confirm: '替换草稿',
+        ok: apply,
+      })
+    else apply()
   }
+  if (!g || !client)
+    return (
+      <div className="desk">
+        <div className="title">
+          <div>
+            <h1>协作台</h1>
+            <p>先选择要一起工作的 Agent，并保存互联组。</p>
+          </div>
+        </div>
+        <button className="primary" onClick={() => go('network')}>
+          去选择互联成员
+          <ArrowRight />
+        </button>
+      </div>
+    )
+  const mcpOnly = !g.inject || !client.native || promptOnly.has(agent) || !client.installed
   return (
     <div className="desk">
       <div className="title">
         <div>
           <h1>协作台</h1>
-          <p>选择项目提问，或把回答交给另一位成员复核。</p>
+          <p>同一项目共享讨论，输入 @ 指定一位成员回答。</p>
         </div>
-        {jobs.length > 0 && (
-          <button className="plain" disabled={!!active || pending} onClick={clear}>
+        {!!thread.length && (
+          <button className="plain" disabled={locked} onClick={clear}>
             清空记录
           </button>
         )}
       </div>
       <div className="deskTools">
-        <div className="targets" aria-label="选择执行方">
-          {Object.entries(targets).map(([id, name]) => (
-            <button
-              key={id}
-              className="plain"
-              aria-pressed={agent === id}
-              onClick={() => {
-                if (id === agent) return
-                change({ agent: id, replyTo: groupOf(id)?.id === g?.id ? replyTo : '' })
-                fail('')
-              }}
-              disabled={!!active || pending}
-            >
-              <Logo id={id} size={22} />
-              {name}
-            </button>
+        <select
+          aria-label="协作互联组"
+          value={group}
+          disabled={locked}
+          onChange={(e) => {
+            const next = d.groups.find((x) => x.id === e.target.value)
+            switchProject(next, cache.locations.get(next.id) ?? mainFolder(next))
+          }}
+        >
+          {d.groups.map((x) => (
+            <option value={x.id} key={x.id}>
+              {x.name}
+              {x.paused ? ' · 已暂停' : ''}
+            </option>
           ))}
-        </div>
+        </select>
         <div className="folderRow">
           <input
             list="desk-projects"
             aria-label="协作项目目录"
             value={cwd}
-            disabled={!!active || pending}
-            onChange={(e) => {
-              change({ cwd: e.target.value, replyTo: '' })
-              fail('')
-            }}
-            placeholder="选择已有项目或输入绝对路径"
+            disabled={locked}
+            onChange={(e) => switchProject(g, e.target.value)}
+            placeholder="选择项目或输入本机目录"
           />
           <datalist id="desk-projects">
             {paths.map((p) => (
               <option key={p} value={p} />
             ))}
           </datalist>
-          {d.picker && (
-            <FolderButton
-              api={api}
-              disabled={!!active || pending}
-              onPick={(path) => change({ cwd: path, replyTo: '' })}
-            />
-          )}
+          {d.picker && <FolderButton api={api} disabled={locked} onPick={(path) => switchProject(g, path)} />}
         </div>
       </div>
-      {!ready ? (
+      {!cwd && paths.length > 0 && (
+        <div className="recents">
+          <small>最近项目</small>
+          {paths.slice(0, 4).map((p) => (
+            <button
+              key={p}
+              className="plain link"
+              disabled={locked}
+              title={p}
+              onClick={() => switchProject(g, p)}
+            >
+              {p.split(/[\\/]/).filter(Boolean).pop()}
+            </button>
+          ))}
+        </div>
+      )}
+      {g.paused && (
         <div className="notice">
-          <span>
-            {targets[agent]} {g ? '所在的互联组已暂停。' : '尚未加入已保存的互联组。'}
-          </span>
-          <button onClick={() => go('network')}>
-            去设置互联
+          当前互联组已暂停。
+          <button onClick={() => choose(g)}>
+            查看互联设置
             <ArrowRight />
           </button>
         </div>
-      ) : info && !available ? (
-        <div className="notice">
-          <span>找不到 {targets[agent]} 命令行程序。请先在本机安装 CLI 并登录。</span>
-          <button onClick={() => bump((v) => v + 1)}>重新检测</button>
-        </div>
-      ) : (
-        <div className="deskMeta">
-          <span>
-            <ShieldCheck />
-            只读分析 · {g.name}
-            {g.scope === 'global' ? ' · 全局共享' : ''}
-          </span>
-          <span>{g.live ? '完成后同步问答' : '未开启持续同步'}</span>
-        </div>
       )}
+      <div className="deskMeta">
+        <span>
+          <ShieldCheck />
+          {members.length} 位成员 · {g.live ? '完成后共享问答' : '持续同步已关闭'}
+        </span>
+        <button className="plain link" onClick={() => choose(g)}>
+          管理互联
+        </button>
+      </div>
       <section className="compose">
+        <div className="recipientRow">
+          <button
+            className="plain recipient"
+            aria-label={'选择回复成员，当前 ' + client.name}
+            aria-expanded={menu}
+            disabled={locked}
+            onClick={() => {
+              setPick(!pick)
+              highlight(0)
+              focus()
+            }}
+          >
+            <Logo id={agent} size={22} />@{client.name}
+            <ChevronDown />
+          </button>
+          {available ? (
+            <select
+              aria-label="回复方式"
+              disabled={locked}
+              value={direct ? 'direct' : 'inbox'}
+              onChange={(e) => change({ forward: e.target.value === 'inbox' ? agent : '' })}
+            >
+              <option value="direct">直接回复</option>
+              <option value="inbox">客户端转交</option>
+            </select>
+          ) : (
+            <small>{info ? channelName(false) : '正在检查本机客户端'}</small>
+          )}
+          {!available && info && (
+            <button className="plain link" onClick={() => bump((v) => v + 1)}>
+              重新检测
+            </button>
+          )}
+        </div>
+        {menu && (
+          <div className="recipients" id="recipient-list" role="listbox" aria-label="指定回复成员">
+            {candidates.map((c, i) => (
+              <button
+                type="button"
+                role="option"
+                aria-label={c.name}
+                aria-selected={index === i}
+                className="plain"
+                id={'recipient-' + i}
+                key={c.id}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => selectRecipient(c.id)}
+              >
+                <Logo id={c.id} size={21} />
+                <span>{c.name}</span>
+                <small>{channelName(info?.available[c.id])}</small>
+              </button>
+            ))}
+            {!candidates.length && <small>该成员不在本组，请修改 @ 后的名称。</small>}
+          </div>
+        )}
         {replyTo && (
           <div className="cite">
             <CornerDownRight />
-            引用 {targets[quoted?.agent] || '先前'} 的回答<span>{quoted?.answer.slice(0, 76)}</span>
+            引用 {members.find((c) => c.id === quoted?.agent)?.name || '先前'} 的回答
+            <span>{quoted?.answer.slice(0, 76)}</span>
             <button className="icon" aria-label="取消引用" onClick={() => change({ replyTo: '' })}>
               <X />
             </button>
           </div>
         )}
+        {quoted && (quoted.question.length > 2000 || quoted.answer.length > 8000) && (
+          <small>引用仅保留前 2,000 字提问和前 8,000 字回答，可在下方预览。</small>
+        )}
         <textarea
           ref={questionRef}
           aria-label="协作任务"
-          placeholder={'让 ' + targets[agent] + ' 分析当前项目…'}
+          placeholder={'输入 @ 切换成员，或直接向 ' + client.name + ' 提问…'}
           value={question}
           maxLength={8000}
-          disabled={pending}
-          onChange={(e) => change({ question: e.target.value })}
+          disabled={locked || !ready}
+          aria-autocomplete="list"
+          aria-controls={menu ? 'recipient-list' : undefined}
+          aria-activedescendant={menu && candidates[index] ? 'recipient-' + index : undefined}
+          onChange={(e) => typeQuestion(e.target.value, e.nativeEvent.isComposing)}
+          onCompositionEnd={(e) => typeQuestion(e.currentTarget.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+            if (e.nativeEvent.isComposing) return
+            if (menu) {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                setPick(false)
+                if (token) change({ question: token.body })
+                return
+              }
+              if (candidates.length) {
+                if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                  e.preventDefault()
+                  highlight(
+                    (index + candidates.length + (e.key === 'ArrowDown' ? 1 : -1)) % candidates.length,
+                  )
+                  return
+                }
+                if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
+                  e.preventDefault()
+                  selectRecipient(candidates[index]?.id || candidates[0].id)
+                  return
+                }
+              }
+            }
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault()
               send()
             }
@@ -290,7 +482,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
               <input
                 type="checkbox"
                 checked={memory}
-                disabled={pending || !!active}
+                disabled={locked}
                 onChange={(e) => change({ memory: e.target.checked })}
               />
               附带同组记忆
@@ -299,25 +491,30 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
             <small>自动加载已关闭</small>
           )}
           {active ? (
-            <button className="danger" onClick={stop}>
+            <button className="danger" onClick={() => stop(active)}>
               <Square />
               停止任务
             </button>
           ) : (
             <button className="primary" onClick={send} disabled={!valid} title="Ctrl + Enter">
-              {pending ? '发送中…' : '发送给 ' + targets[agent]}
+              {pending ? '发送中…' : (direct ? '发送给 ' : '转交给 ') + client.name}
               <ArrowUp />
             </button>
           )}
         </div>
       </section>
-      {preview?.context && (
+      {token?.error && (
+        <div className="deskError" role="alert">
+          {token.error}
+        </div>
+      )}
+      {current?.context && (
         <details className="deskContext">
-          <summary>查看随任务发送的资料 · {preview.context.length} 字符</summary>
-          <ContextView text={preview.context} clients={d.clients} />
+          <summary>查看随任务发送的资料 · {current.context.length} 字符</summary>
+          <ContextView text={current.context} clients={d.clients} />
         </details>
       )}
-      {preview && !preview.context && memory && g?.inject && <small>当前项目暂无可附带的同组记忆。</small>}
+      {current && !current.context && memory && g.inject && <small>本项目还没有可附带的记忆。</small>}
       {issue && (
         <div className="deskError" role="alert">
           {issue}
@@ -328,16 +525,24 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
           {error}
         </div>
       )}
-      <small className="deskHint">
-        发送将调用本机 CLI，问题、所附资料及读取的项目内容可能发往模型服务并消耗额度。仅选择信任的目录。Ctrl +
-        Enter 发送。
-      </small>
-      {jobs.length === 0 ? (
+      {info && (
+        <small className="deskHint">
+          {direct
+            ? (agent === 'qwen' ? 'Qwen 仅依据问题和附带资料作答。' : '仅运行被指定的本机 CLI。') +
+              '内容可能发往模型服务并消耗额度。Ctrl + Enter 发送。'
+            : '提交后在本机等待最多 1 小时，不会启动客户端。' +
+              (mcpOnly
+                ? '请在该客户端的同一项目使用 MCP 收件箱 coagent_inbox 领取，并用 coagent_reply 回传。'
+                : '请在该客户端打开同一项目的新会话。收到带标记的答复才会在这里显示。也可用 MCP 收件箱回复。')}
+        </small>
+      )}
+      {thread.length === 0 ? (
         <div className="suggest">
           <small>试试这些问题</small>
           {examples.map((text) => (
             <button
               className="plain"
+              disabled={locked}
               key={text}
               onClick={() => {
                 change({ question: text })
@@ -352,74 +557,94 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show }) {
       ) : (
         <div className="deskLog">
           <div className="row">
-            <h2>最近任务</h2>
-            <small>本机临时保留 1 小时，最多 12 条</small>
+            <h2>项目讨论</h2>
+            <small>临时保留 1 小时</small>
           </div>
-          {[...jobs].reverse().map((j) => (
-            <article key={j.id} className="task">
-              <div className="taskMeta">
-                <Logo id={j.agent} size={22} />
-                <b>{targets[j.agent]}</b>
-                <span role="status" className={j.state === 'error' ? 'failed' : ''}>
-                  {j.progress}
-                  {j.shared ? ' · 已同步' : ''}
-                </span>
-                <small>{new Date(j.start).toLocaleTimeString('zh-CN', { hour12: false })}</small>
-              </div>
-              <small className="taskPath">{j.cwd}</small>
-              <div className="taskQuestion">{j.question}</div>
-              {j.answer && (
-                <div className="taskAnswer" tabIndex={0}>
-                  {j.answer}
+          {[...thread].reverse().map((j) => {
+            const peers = members.filter((c) => c.id !== j.agent)
+            return (
+              <article key={j.id} className="task">
+                <div className="taskMeta">
+                  <Logo id={j.agent} size={22} />
+                  <b>{members.find((c) => c.id === j.agent)?.name || j.agent}</b>
+                  <span role="status" className={j.state === 'error' ? 'failed' : ''}>
+                    {j.progress}
+                    {j.shared ? ' · 已同步' : ''}
+                  </span>
+                  <small>{new Date(j.start).toLocaleTimeString('zh-CN', { hour12: false })}</small>
                 </div>
-              )}
-              {j.state === 'done' ? (
-                <div className="taskTools">
-                  <button
-                    className="plain"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(j.answer)
-                        toast('已复制回答')
-                      } catch {
-                        toast('复制失败，请选中回答后复制')
-                      }
-                    }}
-                  >
-                    <Copy />
-                    复制
-                  </button>
-                  <button className="plain" disabled={!!active || pending} onClick={() => cite(j, j.agent)}>
-                    引用追问
-                  </button>
-                  {groupOf(other(j.agent))?.id === j.gid && (
+                <small className="taskPath">{j.cwd}</small>
+                <div className="taskQuestion">{j.question}</div>
+                {j.answer && (
+                  <div className="taskAnswer" tabIndex={0}>
+                    {j.answer}
+                  </div>
+                )}
+                {j.state === 'done' ? (
+                  <div className="taskTools">
                     <button
-                      className="plain link"
-                      disabled={!!active || pending}
-                      onClick={() => cite(j, other(j.agent))}
+                      className="plain"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(j.answer)
+                          toast('已复制回答')
+                        } catch {
+                          toast('复制失败，请选中回答后复制')
+                        }
+                      }}
                     >
-                      交给 {targets[other(j.agent)]} 复核
-                      <ArrowRight />
+                      <Copy />
+                      复制
                     </button>
-                  )}
-                </div>
-              ) : (
-                j.state !== 'running' && (
-                  <button
-                    className="plain"
-                    disabled={!!active || pending}
-                    onClick={() => {
-                      change({ agent: j.agent, question: j.question, cwd: j.cwd, replyTo: '' })
-                      focus()
-                    }}
-                  >
-                    <RotateCcw />
-                    重新编辑
+                    <button className="plain" disabled={locked} onClick={() => prepareDraft(j, j.agent)}>
+                      引用追问
+                    </button>
+                    {peers.length === 1 ? (
+                      <button
+                        className="plain link"
+                        disabled={locked}
+                        onClick={() => prepareDraft(j, peers[0].id)}
+                      >
+                        交给 {peers[0].name} 复核
+                        <ArrowRight />
+                      </button>
+                    ) : (
+                      <select
+                        aria-label="选择复核成员"
+                        disabled={locked}
+                        value=""
+                        onChange={(e) => prepareDraft(j, e.target.value)}
+                      >
+                        <option value="" disabled>
+                          @ 其他成员复核
+                        </option>
+                        {peers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                ) : queued(j) ? (
+                  <button className="plain" onClick={() => stop(j)}>
+                    取消转交
                   </button>
-                )
-              )}
-            </article>
-          ))}
+                ) : (
+                  j.state !== 'running' && (
+                    <button
+                      className="plain"
+                      disabled={locked}
+                      onClick={() => prepareDraft(j, j.agent, true)}
+                    >
+                      <RotateCcw />
+                      重新编辑
+                    </button>
+                  )
+                )}
+              </article>
+            )
+          })}
         </div>
       )}
     </div>

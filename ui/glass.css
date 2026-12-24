@@ -255,39 +255,6 @@
     0 0 0 7px #8592e81c,
     0 9px 28px #3539ac36;
 }
-.optics {
-  position: absolute;
-  pointer-events: none;
-}
-.lens {
-  width: 76px;
-  height: 76px;
-  position: absolute;
-  top: -38px;
-  left: -38px;
-  border-radius: 50%;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient( /* taste-skill-ignore: specular edge on the pointer lens */
-    140deg,
-    #fff5 0%,
-    transparent 28%,
-    transparent 70%,
-    #c7dbff4a
-  );
-  border: 1px solid #ffffff8c;
-  backdrop-filter: url(#curvedLens) saturate(122%);
-  box-shadow:
-    inset -2px -3px 5px #7762c04a,
-    inset 2px 2px 6px #fff9,
-    0 9px 18px #25359714;
-  opacity: 0;
-  transition: opacity 0.22s;
-  will-change: transform;
-}
-.lens.visible {
-  opacity: 1;
-}
 .app .title h1 {
   letter-spacing: -0.035em;
   font-size: 25px;
@@ -556,9 +523,6 @@
   .app .mapTools {
     align-items: end;
   }
-  .lens {
-    display: none;
-  }
 }
 @media (prefers-reduced-transparency: reduce) {
   .app .panel,
@@ -570,8 +534,7 @@
     background: var(--ground);
     backdrop-filter: none;
   }
-  .app .aurora,
-  .lens {
+  .app .aurora {
     display: none;
   }
 }

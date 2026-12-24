@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { FlowField, Wires, useReducedMotion, tap } from './Motion'
-import { Aurora, Lens } from './Aurora'
+import { Aurora } from './Aurora'
 import { Desk, FolderButton } from './Desk'
 import ContextView from './ContextView'
 import {
@@ -194,7 +194,7 @@ function Dialog({ title, children, close, foot }) {
   )
 }
 function App() {
-  const deskSession = useRef(null)
+  const deskSession = useRef({ drafts: new Map(), locations: new Map() })
   const reduced = useReducedMotion()
   const [data, put] = useState(),
     [page, setPage] = useState('network'),
@@ -288,6 +288,13 @@ function App() {
     )
   const active = data.groups.find((g) => g.id === draft.id)
   const d = data
+  const openDesk = (group) => {
+    const session = deskSession.current
+    session.group = group.id
+    if (!group.members.includes(session.agent)) session.agent = group.members[0]
+    close()
+    go('desk')
+  }
   const canAdd = d.clients.filter((c) => !groupOf(d, c.id)).length >= 2
   const doScan = () =>
     run(async () => {
@@ -401,26 +408,12 @@ function App() {
           if (result.warnings.length) fail(result.warnings.join(' '))
           show({
             title: '已保存互联设置',
-            secondary:
-              !request.paused && request.members.some((id) => id === 'codex' || id === 'claude')
-                ? {
-                    label: '去协作台',
-                    action: () => {
-                      const target = request.members.includes('codex') ? 'codex' : 'claude'
-                      const old = deskSession.current
-                      if (!old?.question)
-                        deskSession.current = {
-                          agent: target,
-                          cwd: result.group.roots.length === 1 ? result.group.roots[0] : '',
-                          memory: true,
-                          question: '',
-                          replyTo: '',
-                        }
-                      close()
-                      go('desk')
-                    },
-                  }
-                : null,
+            secondary: !request.paused
+              ? {
+                  label: '去协作台',
+                  action: () => openDesk(result.group),
+                }
+              : null,
             body: (
               <>
                 <p>在同一项目新建会话，按客户端提示完成首次授权。可在「连接检查」查看最近一次回调。</p>
@@ -477,6 +470,7 @@ function App() {
     busy,
     motion,
     addClient,
+    openDesk,
   }
   const other = { d, run, show, go, refresh, toast, query, search, filter, filterSet, busy, removeClient }
   return (
@@ -594,7 +588,7 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.3.0</small>
+            <small>v0.3.1</small>
           </div>
         </div>
       </aside>
@@ -609,7 +603,7 @@ function App() {
             </div>
           )}
           {page === 'network' && <Builder {...editor} />}
-          {page === 'desk' && <Desk {...other} api={api} Logo={Logo} session={deskSession} />}
+          {page === 'desk' && <Desk {...other} api={api} Logo={Logo} session={deskSession} choose={choose} />}
           {page === 'memory' && <Memory {...other} />}
           {page === 'health' && <Health {...other} />}
           {page === 'help' && <Help {...other} />}
@@ -669,6 +663,7 @@ function Builder({
   busy,
   motion,
   addClient,
+  openDesk,
 }) {
   const [renaming, rename] = useState(false)
   const [mapPage, setMapPage] = useState(0)
@@ -693,6 +688,7 @@ function Builder({
   const toggle = (a) =>
     change({ members: chosen(a) ? draft.members.filter((x) => x !== a) : [...draft.members, a] })
   const count = draft.members.length
+  const connected = active && !dirty && !active.paused
   const picked = d.clients.filter((c) => chosen(c.id))
   const onlyMcp = count > 0 && picked.every((c) => c.mode === 'manual')
   const needsFolder = picked.filter((c) => c.projectOnly && (draft.inject || (draft.live && c.live)))
@@ -725,15 +721,21 @@ function Builder({
               还原
             </button>
           )}
-          <button className="primary" disabled={busy || !valid} onClick={confirmSave}>
-            {active ? (dirty ? '保存更改' : '重新配置') : '建立互联'}
-            <ArrowRight />
-          </button>
+          {connected ? (
+            <button className="primary" onClick={() => openDesk(active)}>
+              进入协作台
+              <ArrowRight />
+            </button>
+          ) : (
+            <button className="primary" disabled={busy || !valid} onClick={confirmSave}>
+              {active ? (dirty ? '保存更改' : '重新配置') : '建立互联'}
+              <ArrowRight />
+            </button>
+          )}
         </div>
       </div>
       <section className="panel diagram">
         <FlowField running={motion && !draft.paused} />
-        {motion && !draft.paused && <Lens />}
         <div className="row">
           <div className="name">
             {renaming ? (
@@ -942,6 +944,11 @@ function Builder({
                 ? '所选成员可跨项目读取共享记忆。'
                 : '仅同步指定目录及其子目录。'}
         </span>
+        {connected && (
+          <button className="plain link" disabled={busy} onClick={confirmSave}>
+            重新配置
+          </button>
+        )}
         {active && (
           <button className="plain red" onClick={remove}>
             解除互联
@@ -1334,7 +1341,7 @@ function Help({ d }) {
         ],
         [
           '在协作台提问',
-          '先保存互联组，再选择已安装且已登录的 Codex 或 Claude Code CLI 和项目目录。发送前可以查看或取消本次附带的共享记忆。引用追问或交给另一端复核只会生成草稿。点击发送才会调用模型。仅支持只读分析，不会接管原窗口。清空记录不删除已同步的问答。',
+          '选互联组和项目，输入 @ 选择回复成员。直接回复只运行被点名的本机 CLI。客户端转交会等该成员在同一项目接收，最多一小时。也可用 MCP 的 coagent_inbox 收取，再用 coagent_reply 回传。开启持续同步和自动加载后，组内成员可接续同一项目的问答。清空临时记录不会删除已同步的记忆。',
         ],
         [
           '验证自动交接',

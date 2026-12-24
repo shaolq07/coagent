@@ -149,7 +149,7 @@ export function handleBridge(store, id, input, extra, env = process.env) {
     const group = store.forAgent(id)
     if (!enabled(id, group) || !scope(group, cwd)) return
     const at = Date.now()
-    if (b.live && group.live) {
+    if (b.live) {
       for (const [role, text] of [
         ['user', prompt],
         ['assistant', reply],

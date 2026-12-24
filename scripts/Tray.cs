@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("CoAgent")]
 [assembly: AssemblyProduct("CoAgent")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.3.1.0")]
 
 internal sealed class Tray : ApplicationContext
 {

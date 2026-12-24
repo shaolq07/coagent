@@ -1,40 +1,50 @@
 # CoAgent
 
-**把同一台电脑上的 AI Agent 连到一起。** 在 Claude Code 里定好方案，换到 Codex 打开同一项目，新会话就能收到相关记忆。你可以继续使用原来的工具，无需为每次交接整理文档。
+**把同一台电脑上的 AI Agent 连到一起。** 在 Claude Code 里定好方案，换到 Codex 打开同一项目，新会话就能收到相关记忆。也可以直接在协作台输入 `@成员名`，让指定成员接着讨论。
 
 [下载 Windows x64 便携版](https://github.com/shaolq07/coagent/releases/latest) · [English](#english) · [MIT](LICENSE)
 
 ![CoAgent 互联组编辑器，预览勾选 Codex 和 Claude Code 的效果](https://raw.githubusercontent.com/shaolq07/coagent/main/docs/network.png)
 
-![CoAgent 深色主题与悬浮玻璃效果](docs/night.png)
+![CoAgent 深色主题与互联图](docs/night.png)
 
 两张图使用临时测试目录演示互联组预览。实际安装状态由本机决定。
 
 ## 第一次使用
 
-1. 下载 Release 中的 `CoAgent-0.3.0-win-x64.zip`，将整个文件夹解压到固定的个人目录。运行 `CoAgent.exe`。此预览版未签名，发布页提供校验和。无需单独安装 Node.js。
+1. 将 Windows x64 便携包完整解压到固定的个人目录，运行 `CoAgent.exe`。程序未签名，已包含 Node.js。本文介绍 v0.3.1 本地迭代，公开下载版本以发布页为准。
 2. 在 **Agent 互联** 页勾选 Codex 和 Claude Code，选择共享范围，检查历史导入、持续同步和自动加载三项开关。点击组名可以改名。
 3. 点击 **建立互联**，核对即将更新的文件并保存。重新打开客户端。在 Codex 的 `/hooks` 或对应设置里审核并信任 CoAgent 的钩子。更新命令或移动软件后可能需要重新审核。
 4. 在同一项目中用 Claude Code 正常工作一轮，再在 Codex 新建对话。试着问“上一次的工作停在哪里”。反向也可以。在 **连接检查** 中输入工作目录，预览各端将加载的内容并确认是否收到实际回调。
 
 初次导入可能需要时间。**共享记忆** 支持按内容、来源和项目搜索，可以置顶、添加或删除记录。置顶影响自动加载顺序。移除一条记录不会删除源客户端的原始对话。
 
-## 在协作台直接使用 Codex 和 Claude Code
+## 在协作台指定一位成员回复
 
-保存互联组后，打开 **协作台**，选择已登录的本机 CLI 和一个可信的项目目录。在 Windows 可直接选择文件夹。输入任务后查看要附带的资料，按需取消本次附带的同组记忆，点击发送或按 Ctrl + Enter。结果下方的 **引用追问** 和 **交给另一端复核** 会生成可编辑的草稿。每次发送都由你决定。
+保存互联组后点 **去协作台**，或从互联页点 **进入协作台**。选择互联组和可信的项目目录，在 Windows 可以直接选文件夹。输入 `@` 从本组成员中选择一位，也可以输入客户端名称或简称。例如，在同一项目里先问 `@cc 哪些功能已经能用了？`，得到答复后再问 `@codex 结合上一轮的结论，列出最重要的测试。` 如果已加入其他成员，换成它们的名称即可。
 
-- 每次发送都会启动独立的只读命令行任务。CoAgent 不接管原有窗口。问题、引用的回答和客户端读取的内容可能发送到模型服务并消耗额度。默认最多运行 5 分钟，可以提前停止。已发送的内容无法撤回。
-- [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) 使用只读沙箱，跳过自定义用户配置和规则。检测到自定义模型服务或配置档会阻止提交，避免意外切换服务商。[Claude Code](https://code.claude.com/docs/en/cli-reference) 仅开放 Read、Glob、Grep，组织管理的策略或钩子仍可能生效。请使用支持这些选项的较新 CLI。
-- 最近 12 条任务暂存在本机服务内存中，保留约 1 小时。开启「持续同步」后，完成的问答还会经过过滤并写入共享记忆。清空协作台记录不会删除已同步的内容。暂停、重新保存或解除互联会停止该组正在执行的任务，并清空该组的临时记录。
-- 升级时先退出旧托盘，以新版重新保存各组并重开客户端。新版按原始目录区分子项目。拆分项目后，旧版本中缺少原始工作目录且归属不明的记录仅在本地保留，重新扫描可恢复仍有原始日志的内容。
+发送前可展开查看资料。支持直接回复的成员也能切换到 **客户端转交**。核对成员后点击发送或按 Ctrl + Enter。**引用追问** 或选择另一位成员复核会先生成可编辑的草稿。指定成员只决定谁接到本次问题。开启「持续同步」后，完成的问答会写入共享记忆，后续成员可在同一项目接着讨论。
+
+| 按钮 | 发送后会发生什么 |
+| --- | --- |
+| 发送给 | 启动已安装并登录的本机 CLI，限只读分析或无工具问答，最多运行 5 分钟。支持 Codex、Claude Code、Qwen Code、兼容的 OpenCode 1.19.x、DeepSeek Harness、Qoder、GitHub Copilot 和 Mistral Vibe。各端有版本和配置要求。 |
+| 转交给 | 将问题排队交给该成员。其他客户端及没有可用 CLI 的成员可通过会话钩子或 MCP 收件箱接收。CoAgent 不会唤醒未运行的客户端。送达后还需客户端返回带任务标记的答复或调用 `coagent_reply`。 |
+
+- 默认开启 **附带同组记忆**，在组内开启「自动加载上下文」时生效。即使组设置为全局共享，协作台自动附带的资料也仅来自当前项目。取消本次勾选会跳过自动摘录，明确引用的回答仍会随问题发送。「持续同步」独立控制问答是否写回。客户端自身也可能读取本地文件或已有会话。
+- 只选择可信目录。问题、附带资料和客户端读取的内容可能发往模型服务并消耗额度。停止任务或取消转交无法撤回已经发送的资料。
+- 本机服务在内存中暂存最多 48 条协作记录，已结束记录保留约 1 小时。客户端转交的任务在本地 SQLite 中有效 1 小时。清空项目记录会取消该项目待回复的转交，保留已同步的共享记忆。暂停、重新保存或解除互联会停止该组正在执行的任务并清空该组临时记录。
+
+[查看各端直接回复条件和客户端转交步骤](docs/AGENTS.md#在协作台指定回复成员)
 
 **从旧版升级**时，先退出旧版托盘服务，启动新版后逐组点击 **重新配置**，核对文件并保存。手动添加的 MCP 服务仍会保留。如果 Zed 或 goose 已有名为 `coagent` 的服务，请先核实用途并处理重名。移动过安装目录时，也要更新手动配置中的程序路径。
+
+新版按原始目录区分子项目。拆分项目后，旧版本中缺少原始工作目录且归属不明的记录仅在本地保留，重新扫描可恢复仍有原始日志的内容。
 
 ## 批量添加 Agent
 
 打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。开启 **自动加载上下文**，点击 **建立互联** 或 **保存更改**，核对文件后点击 **确认并保存**，CoAgent 才会写入客户端配置。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
 
-v0.3.0 内置 22 个预设，各端能共享的内容有所不同。
+v0.3.1 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
 
 | 接入方式 | 客户端 | 记忆如何交接 |
 | --- | --- | --- |
@@ -58,7 +68,7 @@ v0.3.0 内置 22 个预设，各端能共享的内容有所不同。
 | --- | --- |
 | 同一项目（默认） | 在本机索引所有所选成员的可识别项目。注入和 MCP 查询只匹配同一 Git 根目录，没有 Git 时按工作目录匹配。 |
 | 指定目录 | 每行一个现有绝对路径。仅索引这些目录和子目录，不同根之间隔离，嵌套时就近匹配。 |
-| 全局共享 | 允许在不同项目间查询记忆。注入优先考虑当前项目。 |
+| 全局共享 | 允许在不同项目间查询记忆。客户端会话注入优先考虑当前项目。协作台预览与定向转交仍限定在当前项目。 |
 
 每个 Agent 只属于一个组。侧栏的加号可以用其余成员建立独立组。暂停后本地客户端不能通过 CoAgent 读写该组，恢复后历史扫描可能补回期间的记录。解除互联会清除本组索引和留言，并尝试移除 CoAgent 写入的接入配置。如有残留，请按提示检查。已发送到其他客户端的上下文无法撤回。
 
@@ -83,12 +93,12 @@ v0.3.0 内置 22 个预设，各端能共享的内容有所不同。
 
 ## 运行方式
 
-右上角的月亮或太阳按钮切换浅色和深色主题，波纹按钮控制流动背景、悬浮玻璃和点击动效。偏好会保存在本机。系统启用「减少动态效果」时自动停用动画。连接线上的光点表示所选互联路径，实际回调状态以「连接检查」为准。「已返回上下文」表示 CoAgent 已向客户端返回摘录，模型是否采用仍取决于实际会话。
+界面使用系统鼠标光标。右上角的月亮或太阳按钮切换浅色和深色主题，波纹按钮控制流动背景和点击反馈。偏好会保存在本机。系统启用「减少动态效果」时自动停用动画。连接线上的光点表示所选互联路径，实际回调状态以「连接检查」为准。「已返回上下文」表示 CoAgent 已向客户端返回摘录，模型是否采用仍取决于实际会话。
 
 - Windows 托盘提供打开窗口、登录时启动、退出服务。关闭窗口可保留托盘。桌面程序使用 Edge 的应用窗口，缺少 Edge 时使用默认浏览器。
 - 本地服务每约 45 秒检查历史。Codex 和 Claude Code 的启动、提问及正常停止钩子直接访问本地 SQLite。退出托盘服务后钩子仍有效，要停止共享请在界面暂停或解除互联。
 - 记忆按来源、会话、角色、项目和正文去重。自动上下文是有长度限制的摘录，不会完整复制聊天窗口，也不保证模型采用每条记忆。较旧的信息可通过搜索找回。
-- 可选 MCP 工具可在 **连接检查 → MCP 配置** 查看接入指引。支持 `coagent_peers`、`coagent_search`、`coagent_remember`、`coagent_send`、`coagent_inbox`。留言会排队等待收取，不会唤醒空闲的模型。MCP 进程的工作目录或固定路径须匹配项目。若指定固定目录，只在对应项目中启用配置。
+- 可选 MCP 工具可在 **连接检查 → MCP 配置** 查看接入指引。支持 `coagent_peers`、`coagent_search`、`coagent_remember`、`coagent_send`、`coagent_inbox` 和 `coagent_reply`。收件箱可读取留言和本项目的协作台问题，回复工具按任务编号返回文字答复。MCP 进程的工作目录或固定路径须匹配项目。若指定固定目录，只在对应项目中启用配置。
 
 ## 隐私和卸载
 
@@ -122,7 +132,9 @@ npm run package:win
 
 CoAgent shares project memory between AI assistants on the same computer. Download and extract the complete unsigned Windows x64 release, then launch `CoAgent.exe`. The interface is in Simplified Chinese with light and dark themes. Select multiple clients under **添加 Agent**, choose the scope, review the proposed files and save the group. Approve any client prompts and start a new session in the same project. When upgrading, exit the old tray app and run **重新配置** for each group.
 
-Version 0.3.0 includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
+This guide covers the local v0.3.1 build. Check the releases page for the latest public version. The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
+
+In **协作台**, choose a project and type `@` to address a single group member. Compatible local CLIs can answer directly. Other clients can receive a queued question through a hook or `coagent_inbox` and return an answer with a matching marker or `coagent_reply`. A handoff expires in one hour and does not start the recipient. Automatic context stays within the selected project. You can omit it for a turn, keep an explicit quote, or disable live sync to keep the exchange out of shared memory. Sending may incur model usage charges.
 
 Testing with a local mock model covered the Codex, Claude Code, OpenCode 1.19.6 and Qwen Code 0.31.0 CLIs and the Cline plugin runtime. Amp CLI testing covered plugin discovery and event registration. Other integrations rely on simulated events, configuration or process tests.
 

@@ -43,6 +43,7 @@ test(
         coagent_peers: {},
         coagent_send: { to: 'peer-id', text: '请复核设计。' },
         coagent_inbox: {},
+        coagent_reply: { id: '4de17196-92bb-469f-bf9e-abeee003c55a', text: '检查完成' },
       }
       assert.deepEqual(tools.map((tool) => tool.name).sort(), Object.keys(calls).sort())
       let count = 0
@@ -60,6 +61,9 @@ test(
         ['coagent_send', { to: 'peer', text: 'hi', sourceAgent: 'codex' }],
         ['coagent_remember', { text: 'hi', from: 'other' }],
         ['coagent_inbox', { agent: 'other' }],
+        ['coagent_reply', { id: 'wrong', text: 'invalid id' }],
+        ['coagent_reply', { id: '4de17196-92bb-469f-bf9e-abeee003c55a', text: 'hi', agent: 'spoof' }],
+        ['coagent_reply', { id: '4de17196-92bb-469f-bf9e-abeee003c55a', text: ' ' }],
         ['coagent_search', { limit: -1 }],
         ['coagent_search', { limit: 1.5 }],
         ['coagent_search', { limit: '1' }],

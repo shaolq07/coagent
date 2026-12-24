@@ -140,3 +140,47 @@ test('adding clients as a batch is atomic on failure', (t) => {
   assert.ok(!api('state').clients.some((c) => c.id === 'gemini'))
   assert.equal(api('addClients', { ids: ['gemini', 'qwen'] }).items.length, 2)
 })
+
+test('a shared project can alternate direct replies and targeted handoffs across three members', async (t) => {
+  const { api, prepare, calls, service, cwd, outside, group } = fixture(t, {
+    scope: 'global',
+    members: ['claude', 'cursor', 'codex'],
+  })
+  const store = service.store
+  const direct = api('deskStart', prepare({ agent: 'claude', question: '确定接口格式' }))
+  assert.equal(calls[0].agent, 'claude')
+  calls[0].resolve('保留 CSV 标题')
+  await tick()
+  const turn = prepare({ agent: 'cursor', channel: 'inbox', question: '确认表格导出', replyTo: direct.id })
+  assert.match(turn.context, /CSV/)
+  const { id } = api('deskStart', turn)
+  assert.equal(calls.length, 1)
+  assert.equal(api('deskList').jobs.at(-1).state, 'queued')
+  assert.throws(() => api('deskStart', turn), /已有待回复/)
+  assert.equal(store.tool('codex', cwd, 'coagent_inbox').tasks, undefined)
+  assert.equal(store.tool('cursor', outside, 'coagent_inbox').tasks, undefined)
+  const { tasks } = store.tool('cursor', cwd, 'coagent_inbox')
+  assert.equal(tasks[0].id, id)
+  assert.equal(tasks[0].context, turn.context)
+  assert.equal(api('deskList').jobs.at(-1).state, 'delivered')
+  store.tool('cursor', cwd, 'coagent_reply', { id, text: '导出确认 abc012' })
+  const answered = api('deskList').jobs.at(-1)
+  assert.equal(answered.state, 'done')
+  assert.equal(answered.shared, true)
+  assert.match(prepare({ agent: 'codex' }).context, /abc012/)
+  assert.doesNotMatch(prepare({ agent: 'codex', cwd: outside }).context, /abc012/)
+  api('deskStart', prepare({ agent: 'codex' }))
+  assert.equal(calls.length, 2)
+  assert.equal(calls.at(-1).agent, 'codex')
+  assert.match(calls.at(-1).prompt, /abc012/)
+  calls.at(-1).resolve('检查通过')
+  await tick()
+  const waiting = api('deskStart', prepare({ agent: 'cursor', cwd: outside, channel: 'inbox' }))
+  api('deskClear', { gid: group.id, project: answered.project })
+  assert.deepEqual(
+    api('deskList').jobs.map((j) => j.id),
+    [waiting.id],
+  )
+  api('deskStop', waiting)
+  assert.equal(store.tool('cursor', outside, 'coagent_inbox').tasks, undefined)
+})

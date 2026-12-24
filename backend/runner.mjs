@@ -4,11 +4,15 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { parse } from 'smol-toml'
+import { extraCli } from './extra-cli.mjs'
+import { moreCli } from './more-cli.mjs'
+const adapters = Object.assign(Object.create(null), extraCli, moreCli)
 
 const win = process.platform === 'win32'
 const limit = 8 * 1024 * 1024
 const timeout = 5 * 60 * 1000
-const supported = (agent) => agent === 'codex' || agent === 'claude'
+const supported = (agent) =>
+  typeof agent === 'string' && (agent === 'codex' || agent === 'claude' || !!adapters[agent])
 const argv = {
   codex: [
     'exec',
@@ -68,10 +72,31 @@ export function findCli(agent, env = process.env) {
   if (win && env.APPDATA) dirs.push(join(env.APPDATA, 'npm'))
   const home = win ? env.USERPROFILE : env.HOME
   if (home) dirs.push(join(home, '.local/bin'))
+  if (home && agent === 'opencode') dirs.push(join(home, '.opencode/bin'))
+  const adapter = adapters[agent]
+  if (win && adapter?.locations)
+    for (const path of adapter.locations(env)) {
+      if (isAbsolute(path) && /\.exe$/i.test(path) && file(path, constants.X_OK))
+        return { command: path, args: [] }
+    }
   for (const dir of new Set(dirs.filter(isAbsolute))) {
-    const native = join(dir, agent + (win ? '.exe' : ''))
-    if (file(native, constants.X_OK)) return { command: native, args: [] }
+    if (adapter?.resolve) {
+      const match = adapter.resolve(dir, env)
+      if (match) return match
+      continue
+    }
+    for (const bin of adapter?.bins || [agent]) {
+      const native = join(dir, bin + (win ? '.exe' : ''))
+      if (file(native, constants.X_OK)) return { command: native, args: [] }
+    }
     if (!win) continue
+    if (adapter) {
+      for (const module of adapter.modules || []) {
+        const entry = join(dir, module)
+        if (file(entry, constants.R_OK)) return { command: process.execPath, args: [entry] }
+      }
+      continue
+    }
     const entry = join(
       dir,
       'node_modules',
@@ -182,17 +207,19 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
       const warning = codexGuard(cwd, env)
       if (warning) return fail(warning)
     }
+    const adapter = adapters[agent]
     const startup = '无法启动客户端，请检查安装位置和项目目录。'
     let child
     try {
-      child = spawn(command.command, [...command.args, ...argv[agent]], {
+      child = spawn(command.command, [...command.args, ...(adapter?.args || argv[agent])], {
         cwd,
         shell: false,
         windowsHide: true,
         detached: !win,
         stdio: 'pipe',
-        env:
-          agent === 'claude'
+        env: adapter
+          ? { ...env, ...adapter.env, COAGENT_DESK_DIRECT: '1' }
+          : agent === 'claude'
             ? {
                 ...env,
                 CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
@@ -276,6 +303,11 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
         if (detail.length < 8192) detail += chunk.toString('utf8').slice(0, 8192)
         return
       }
+      if (adapter) {
+        if (!line) report('正在接收回答')
+        line += decoder.write(chunk)
+        return
+      }
       const lines = (line + decoder.write(chunk)).split('\n')
       line = lines.pop()
       for (const row of lines) event(row)
@@ -289,6 +321,16 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
     child.once('close', (code) => {
       if (finished) return
       clearTimeout(timer)
+      if (adapter) {
+        finished = true
+        if (code === 0) {
+          try {
+            const text = adapter.parse(line + decoder.end())
+            if (typeof text === 'string' && text.trim()) return resolve(text)
+          } catch {}
+        }
+        return fail(failure(detail))
+      }
       if (line) event(line + decoder.end())
       finished = true
       if (code !== 0 || failed || !complete || !answer.trim()) return fail(failure(detail))
