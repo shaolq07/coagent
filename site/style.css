@@ -209,6 +209,26 @@ nav a,
 .actions {
   gap: 23px;
 }
+.english {
+  font-size: 15px;
+  font-weight: 500;
+  padding-block: 10px;
+}
+.planLink,
+.english:hover {
+  color: var(--accent);
+  text-underline-offset: 4px;
+  text-decoration: underline;
+}
+@media (min-width: 861px) and (max-width: 1110px) {
+  .bar .github span,
+  .bar .github svg {
+    display: none;
+  }
+  .bar .actions {
+    gap: 12px;
+  }
+}
 .theme,
 .menu {
   width: 40px;
@@ -1184,6 +1204,12 @@ details:first-child {
   }
 }
 @media (max-width: 375px) {
+  .bar .actions {
+    gap: 5px;
+  }
+  .bar .github {
+    display: none;
+  }
   .lineup {
     gap: 8px;
   }

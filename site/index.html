@@ -15,6 +15,7 @@
     />
     <title>CoAgent · 跨 Agent 无缝接续</title>
     <link rel="icon" href="assets/mark.svg" />
+    <link rel="alternate" hreflang="en" href="en.html" />
     <link rel="preload" as="image" href="assets/loop.png" />
     <link rel="stylesheet" href="style.css" />
     <script>
@@ -61,6 +62,7 @@
           ><a href="#faq">常见问题</a>
         </nav>
         <div class="actions">
+          <a class="english" lang="en" hreflang="en" href="en.html">English</a>
           <button class="theme" type="button" aria-label="切换到深色">
             <svg class="day"><use href="#moon" /></svg><svg class="night"><use href="#sun" /></svg>
           </button>
@@ -96,7 +98,7 @@
               >试试接续 <svg><use href="#down" /></svg
             ></a>
           </div>
-          <p class="build">v{{VERSION}}  ·  x64  ·  {{SIZE}} MB {{MAC_LINK}}</p>
+          <p class="build">开源免费 · v{{VERSION}} · x64 · {{SIZE}} MB {{MAC_LINK}}</p>
         </div>
         <div class="sculpt" aria-hidden="true">
           <svg class="traces" viewBox="0 0 900 600" fill="none" preserveAspectRatio="none">
@@ -270,6 +272,18 @@
             会把相关摘录带到支持自动加载的新会话。长对话会截取，工具运行状态不会转移。
           </p>
         </details>
+        <details id="pricing">
+          <summary>现在免费吗？内测结束会扣费吗？</summary>
+          <p>
+            目前的开源版免费下载，跨 Agent 接续、记忆检索和协作台都无需订阅。内测无需绑卡，也不会自动转付费。
+            各家模型仍使用你自己的账号和额度。
+          </p>
+          <p>
+            未来可选的 CoAgent Pro 计划价为每月 7.99
+            美元，拟支持保存和比较项目进度。暂未开售，推出后需主动订阅。
+            <a class="planLink" lang="en" hreflang="en" href="en.html#pricing">View pricing in English</a>
+          </p>
+        </details>
         <details>
           <summary>同时在做几件事，怎么指定接着哪段聊？</summary>
           <p>
@@ -327,7 +341,16 @@
         <div class="end">
           <div>
             <h2>接着上次的讨论，继续做。</h2>
-            <p>Windows x64 便携版 · v{{VERSION}} · {{SIZE}} MB · 未签名</p>
+            <p>免费 · Windows x64 便携版 · v{{VERSION}} · {{SIZE}} MB · 未签名</p>
+            <p>
+              <a
+                class="planLink"
+                href="https://www.youtube.com/watch?v=Qq89i86KYjg"
+                target="_blank"
+                rel="noopener noreferrer"
+                >观看 48 秒英文演示</a
+              >
+            </p>
             <div class="macDownloads">{{MAC_DOWNLOADS}}</div>
           </div>
           <div class="finalAction">

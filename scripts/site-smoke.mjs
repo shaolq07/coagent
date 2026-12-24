@@ -292,6 +292,36 @@ try {
       assert.equal(digest(readFileSync(await download.path())), digest(contents[href]))
       await download.delete()
     }
+    visitor.on('pageerror', (error) => errors.push(error.message))
+    visitor.on('requestfailed', (req) => errors.push(req.url()))
+    await visitor.locator('#pricing summary').click()
+    assert.match(await visitor.locator('#pricing').innerText(), /不会自动转付费/)
+    await visitor.locator('.english').click()
+    assert.equal(visitor.url(), base + 'en.html')
+    assert.equal(await visitor.locator('html').getAttribute('lang'), 'en')
+    assert(!Object.keys(contents).some((file) => /billing|paddle|\.env/i.test(file)))
+    assert(!Buffer.from(contents['en.html']).toString().includes('{{'))
+    assert.equal(await visitor.locator('form,iframe').count(), 0)
+    assert.match(await visitor.locator('#pricing').innerText(), /No card required|won[’']t need a card/i)
+    assert.match(await visitor.locator('#pricing s').innerText(), /7\.99/)
+    assert.match(await visitor.locator('#pricing strong').innerText(), /\$0/)
+    assert.deepEqual(
+      (
+        await visitor.locator('a[download]').evaluateAll((links) => links.map((a) => a.getAttribute('href')))
+      ).sort(),
+      [...archives, 'SHA256SUMS.txt'].map((name) => 'downloads/' + name).sort(),
+    )
+    for (const width of [1440, 1024, 768, 390, 320]) {
+      await visitor.setViewportSize({ width, height: 860 })
+      await visitor.evaluate(() => document.fonts.ready)
+      assert.equal(await visitor.evaluate(() => document.documentElement.scrollWidth), width)
+    }
+    await visitor.locator('a[href="#pricing"]').first().click()
+    assert.equal(new URL(visitor.url()).hash, '#pricing')
+    await visitor.locator('.theme').click()
+    assert.equal(await visitor.locator('html').getAttribute('data-theme'), 'dark')
+    await visitor.locator('a[hreflang="zh-CN"]').first().click()
+    assert.equal(await visitor.locator('html').getAttribute('lang'), 'zh-CN')
     await visitor.close()
   } finally {
     server.close()

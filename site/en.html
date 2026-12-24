@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Switch AI agents and keep the plan. CoAgent shares project context across your local tools. Try the open-source desktop app for free."
+    />
+    <title>CoAgent · Switch agents and keep the plan</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="alternate" hreflang="zh-CN" href="index.html" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="en.css" />
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('coagent-site-theme') || 'light'
+      } catch {}
+    </script>
+    <script defer src="en.js"></script>
+    <script defer src="loop.js"></script>
+  </head>
+  <body>
+    <div class="mast" id="top">
+      <canvas id="field" width="280" height="186" aria-hidden="true"></canvas>
+      <header class="wrap bar">
+        <a class="wordmark" href="#top"><img src="assets/mark.svg" alt="" width="42" height="42" />CoAgent</a>
+        <div class="actions">
+          <a class="jump" href="#examples">Examples</a>
+          <a href="#pricing">Pricing</a>
+          <a href="index.html" lang="zh-CN" hreflang="zh-CN">中文</a>
+          <button type="button" class="theme" aria-label="Switch to dark mode" hidden>
+            <svg aria-hidden="true" class="day" viewBox="0 0 24 24">
+              <path d="M21 13A9 9 0 0 1 11 3a9.1 9.1 0 1 0 10 10Z" />
+            </svg>
+            <svg aria-hidden="true" class="night" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+            </svg>
+          </button>
+          <a class="github" href="https://github.com/shaolq07/coagent" aria-label="CoAgent on GitHub">
+            <img src="assets/github.svg" width="21" height="21" alt="" /><span>GitHub</span>
+          </a>
+        </div>
+      </header>
+      <main class="wrap hero">
+        <div class="message">
+          <h1>Switch agents.<br />Keep the plan.</h1>
+          <p>
+            Hit a usage limit? CoAgent shares relevant chat excerpts with the agents you link in the same
+            project.
+          </p>
+          <div class="calls">
+            <a class="download" download href="{{WIN}}">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  stroke="none"
+                  d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"
+                />
+              </svg>
+              Download for Windows
+            </a>
+            <a class="try" href="https://www.youtube.com/watch?v=Qq89i86KYjg">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <path fill="currentColor" stroke="none" d="M10 7.5 17 12l-7 4.5Z" />
+              </svg>
+              Watch the 48s demo
+            </a>
+          </div>
+          <p class="build">
+            Free · v{{VERSION}} · x64 · {{SIZE}} MB
+            <span>Unsigned · Simplified Chinese UI</span>
+            <a href="#setup">Setup &amp; other downloads</a>
+          </p>
+        </div>
+        <div class="sculpt" aria-hidden="true">
+          <div class="ribbon">
+            <img src="assets/loop.png" width="1800" height="1200" alt="" fetchpriority="high" />
+            <canvas class="glints" hidden></canvas>
+          </div>
+        </div>
+      </main>
+      <div class="wrap lineup">
+        <div class="logos">{{LOGOS}}</div>
+        <a class="all" href="https://github.com/shaolq07/coagent/blob/main/docs/AGENTS.md">
+          All {{COUNT}} presets
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+        </a>
+      </div>
+    </div>
+    <section class="wrap pair" id="examples" aria-labelledby="example-title">
+      <div>
+        <h2 id="example-title">What carries over?</h2>
+        <p>
+          Files tell the next agent what changed. Your chat explains why you changed it and what to do next.
+        </p>
+        <p>
+          Choose a sample handoff. CoAgent shares excerpts from synced chats. Each tool keeps its own account,
+          usage limits and tool state.
+        </p>
+      </div>
+      <div class="samples">
+        <details name="sample" open>
+          <summary>Review a checkout fix</summary>
+          <div class="speaker"><img src="assets/codex.svg" alt="" width="24" height="24" />You in Codex</div>
+          <p>Keep the retry fix. Move the UI changes to a separate pull request. What should we test?</p>
+          <div class="speaker">
+            <img src="assets/claude.svg" alt="" width="24" height="24" />Claude Code after “Continue”
+          </div>
+          <p>Simulate a payment timeout, then retry. Check that the customer only gets charged once.</p>
+        </details>
+        <details name="sample">
+          <summary>Study for Signals 101</summary>
+          <div class="speaker">
+            <img src="assets/claude.svg" alt="" width="24" height="24" />You in Claude Code
+          </div>
+          <p>We sampled a 700 Hz tone at 1,000 Hz. Quiz me on that example without giving away the answer.</p>
+          <div class="speaker">
+            <img class="icon-opencode" src="assets/opencode.svg" alt="" width="24" height="24" />OpenCode
+          </div>
+          <p>Which tone below 500 Hz could produce the same samples? How did you get that frequency?</p>
+        </details>
+      </div>
+    </section>
+    <section class="beta" id="pricing" aria-labelledby="price-title">
+      <div class="wrap pair">
+        <div>
+          <h2 id="price-title">Free open beta</h2>
+          <p>
+            Link agents, search project memory and resume chats in the open-source app. No card required. No
+            automatic subscription.
+          </p>
+          <p>Model providers may charge for usage, including shared context.</p>
+        </div>
+        <div>
+          <div class="price">
+            <span><s>$7.99/month</s>Planned Pro price</span>
+            <strong>$0</strong> today
+          </div>
+          <p>
+            We’re considering an optional Pro plan with named checkpoints so you can return to a specific
+            decision. Subscriptions are not available yet.
+          </p>
+        </div>
+      </div>
+    </section>
+    <section class="wrap pair" id="setup" aria-labelledby="setup-title">
+      <div>
+        <h2 id="setup-title">Try a test project</h2>
+        <p>
+          The desktop interface is in Simplified Chinese. The
+          <a href="https://github.com/shaolq07/coagent#english">English setup guide</a> maps the controls.
+        </p>
+        <p>
+          All builds are unsigned. Check the source and
+          <a download href="downloads/SHA256SUMS.txt">SHA-256 checksums</a> before opening. Back up existing
+          data before upgrading.
+        </p>
+        <div class="macDownloads">{{MAC_DOWNLOADS_EN}}</div>
+      </div>
+      <ol>
+        <li>
+          Sign in to your agent clients. On Windows x64, extract the full ZIP to a permanent folder and run
+          <strong>CoAgent.exe</strong>.
+        </li>
+        <li>
+          Select your agents and a non-sensitive test folder. Review the changes before saving. Approve any
+          required hooks or plugins. Shared text and files may reach your model provider.
+        </li>
+        <li>
+          Agree on a plan in Codex. Open a new Claude Code session in the same project and type
+          <strong>“Continue.”</strong>
+          {{DIRECT}} of the {{COUNT}} presets also support direct replies in CoAgent with compatible local
+          CLIs.
+        </li>
+      </ol>
+    </section>
+    <footer>
+      <div class="wrap foot">
+        <a class="wordmark" href="#top"><img src="assets/mark.svg" width="32" height="32" alt="" />CoAgent</a>
+        <a href="licenses.txt">Licenses</a>
+        <a href="https://github.com/shaolq07/coagent/issues">Feedback</a>
+        <a href="index.html" hreflang="zh-CN" lang="zh-CN">中文</a>
+      </div>
+    </footer>
+  </body>
+</html>

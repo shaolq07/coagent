@@ -41,7 +41,8 @@ function out(file) {
 for (const folder of ['assets', 'downloads']) mkdirSync(join(site, folder), { recursive: true })
 for (const item of downloads) writeFileSync(out(item.path), item.bytes)
 writeFileSync(out('downloads/SHA256SUMS.txt'), sums)
-for (const name of ['style.css', 'site.js']) copyFileSync(join(root, 'site', name), out(name))
+for (const name of ['style.css', 'site.js', 'en.css', 'en.js'])
+  copyFileSync(join(root, 'site', name), out(name))
 for (const name of ['network', 'night', 'directory'])
   copyFileSync(join(root, 'docs', name + '.png'), out('assets/' + name + '.png'))
 const dir = 'node_modules/@fontsource/ibm-plex-sans'
@@ -165,6 +166,16 @@ const values = {
   MAC_DOWNLOADS: mac
     .map((d) => '<a class="macDownload" download href="' + d.path + '">' + d.label + '</a>')
     .join('\n'),
+  MAC_DOWNLOADS_EN: mac
+    .map(
+      (d) =>
+        '<a class="macDownload" download href="' +
+        d.path +
+        '">' +
+        d.label.replace('Apple 芯片', 'Apple silicon') +
+        '</a>',
+    )
+    .join('\n'),
   VERSION: v,
   SIZE: (win.bytes.length / 1e6).toFixed(1),
   COUNT: Object.keys(all).length,
@@ -172,13 +183,15 @@ const values = {
   LOGOS: logoRow,
   AGENTS: agentRows,
 }
-writeFileSync(
-  out('index.html'),
-  read('site/index.html').replace(/\{\{(\w+)\}\}/g, (_, key) => {
-    assert.ok(Object.hasOwn(values, key))
-    return values[key]
-  }),
-)
+for (const page of ['index.html', 'en.html']) {
+  writeFileSync(
+    out(page),
+    read('site/' + page).replace(/\{\{(\w+)\}\}/g, (_, key) => {
+      assert.ok(Object.hasOwn(values, key))
+      return values[key]
+    }),
+  )
+}
 const files = Object.fromEntries([...entries].sort().map((name) => [name, readFileSync(join(site, name))]))
 // Include only our allowlist. Exclude local screenshots, data, credentials and unrelated files.
 for (const file of readdirSync(site, { recursive: true, withFileTypes: true })) {
