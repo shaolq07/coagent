@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react'
 
 // A small, continuous colour field. The native compositor interpolates it at
 // window resolution, so large monitors don't need millions of trig calls.
-export function Aurora({ dark, running }) {
+export function Aurora({ dark, running, field }) {
   const ref = useRef(null)
   useEffect(() => {
     const canvas = ref.current,
@@ -11,6 +11,8 @@ export function Aurora({ dark, running }) {
     const w = 216,
       h = 136
     const frame = ctx.createImageData(w, h)
+    // The glass samples exactly this frame, including when motion is paused.
+    Object.assign(field.current, { canvas, frame, dark })
     const palette = dark
       ? [
           [9, 12, 31],
@@ -66,6 +68,7 @@ export function Aurora({ dark, running }) {
         }
       }
       ctx.putImageData(frame, 0, 0)
+      field.current.repaint?.()
     }
     function tick(now) {
       if (now - prior >= 47) {
@@ -87,6 +90,6 @@ export function Aurora({ dark, running }) {
       cancelAnimationFrame(handle)
       document.removeEventListener('visibilitychange', schedule)
     }
-  }, [dark, running])
+  }, [dark, running, field])
   return <canvas aria-hidden="true" width="216" height="136" ref={ref} className="aurora" />
 }

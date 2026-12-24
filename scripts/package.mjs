@@ -79,6 +79,7 @@ async function bundleServer() {
       'react-dom',
       'scheduler',
       'lucide-react',
+      'liquid-glass-surfaces',
       'marked',
       'pdfjs-dist',
       'papaparse',

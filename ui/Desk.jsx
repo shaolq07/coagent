@@ -45,13 +45,19 @@ export function FolderButton({ api, onPick, label = '选择文件夹', disabled 
   )
 }
 
-const empty = () => ({ question: '', replyTo: '', memory: true })
+const empty = () => ({ question: '', replyTo: '', memory: false })
 const draftKey = (gid, path) => JSON.stringify([gid, path.trim()])
 const queued = (job) => job.state === 'queued' || job.state === 'delivered'
 const mainFolder = (g) => (g?.roots.length === 1 ? g.roots[0] : '')
 const promptOnly = new Set(['copilot', 'kiro', 'codebuddy', 'devin', 'openhands'])
 const channelName = (available) => (available ? '直接回复' : '客户端转交')
 const directHint = {
+  ...Object.fromEntries(
+    ['gemini', 'kimi', 'amp', 'kiro', 'codebuddy'].map((id) => [
+      id,
+      '通过本机命令行在独立目录回答，请在提问中提供必要资料。',
+    ]),
+  ),
   qwen: 'Qwen 仅依据问题和附带资料作答。',
   antigravity: '通过本机 agy 在后台回答，只使用问题和附带资料。',
   dsh: '通过本机 DeepSeek Harness 在后台回答，可只读查阅项目。',
@@ -168,7 +174,8 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     cache.agent = agent
     cache.locations.set(group, cwd)
     const k = draftKey(group, cwd)
-    if (question || replyTo || !memory || form.forward) cache.drafts.set(k, { ...form, agent })
+    // Consent to include memory only applies to this send and recipient.
+    if (question || replyTo || form.forward) cache.drafts.set(k, { ...form, agent, memory: false })
     else cache.drafts.delete(k)
   }, [group, cwd, agent, form])
   useEffect(() => {
@@ -232,6 +239,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   }
   function selectRecipient(id) {
     setAgent(id)
+    if (id !== agent) change({ memory: false })
     if (token && !token.error) change({ question: token.body })
     setPick(false)
     highlight(0)
@@ -242,7 +250,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     const typed = mention(value, members)
     if (!composing && typed?.complete && typed.id) {
       setAgent(typed.id)
-      change({ question: typed.body })
+      change({ question: typed.body, memory: typed.id === agent && memory })
     } else change({ question: value })
     setPick(false)
     highlight(0)
@@ -264,7 +272,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
         replyTo,
         question,
       })
-      change({ question: '', replyTo: '' })
+      change({ question: '', replyTo: '', memory: false })
       await poll()
       if (!direct) toast('已转交给 ' + client.name + '，等待客户端接收')
     } catch (e) {
@@ -298,13 +306,13 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
       ? {
           question: job.question,
           replyTo: job.replyTo,
-          memory: job.memory,
+          memory: false,
           forward: job.channel === 'inbox' ? target : '',
         }
       : {
           question: target === job.agent ? '' : '请独立复核这份回答，说明哪些结论有依据、哪些还需要验证。',
           replyTo: job.id,
-          memory,
+          memory: false,
         }
     const apply = () => {
       setAgent(target)
@@ -456,7 +464,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
               aria-label="回复方式"
               disabled={locked}
               value={direct ? 'direct' : 'inbox'}
-              onChange={(e) => change({ forward: e.target.value === 'inbox' ? agent : '' })}
+              onChange={(e) => change({ forward: e.target.value === 'inbox' ? agent : '', memory: false })}
             >
               <option value="direct">直接回复</option>
               <option value="inbox">客户端转交</option>
@@ -548,7 +556,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           }}
         />
         <div className="composerBar">
-          {ready && g.inject ? (
+          {ready && (
             <label>
               <input
                 type="checkbox"
@@ -556,10 +564,8 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
                 disabled={locked}
                 onChange={(e) => change({ memory: e.target.checked })}
               />
-              附带同组记忆
+              本次附带同组记忆
             </label>
-          ) : (
-            <small>自动加载已关闭</small>
           )}
           {active ? (
             <button className="danger" onClick={() => stop(active)}>
@@ -585,7 +591,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           <ContextView text={current.context} clients={d.clients} />
         </details>
       )}
-      {current && !current.context && memory && g.inject && <small>本项目还没有可附带的记忆。</small>}
+      {current && !current.context && memory && <small>本项目还没有可附带的记忆。</small>}
       {issue && (
         <div className="deskError" role="alert">
           {issue}
@@ -601,7 +607,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           {direct
             ? (Object.hasOwn(directHint, agent) ? directHint[agent] : '仅运行被指定的本机 CLI。') +
               '内容可能发往模型服务并消耗额度。Ctrl + Enter 发送。'
-            : '提交后在本机等待最多 1 小时，不会启动客户端。' +
+            : '提交后在本机等待最多 1 小时，客户端领取后可能发往模型服务。' +
               (mcpOnly
                 ? '请在该客户端的同一项目使用 MCP 收件箱 coagent_inbox 领取，并用 coagent_reply 回传。'
                 : '请在该客户端打开同一项目的新会话。收到带标记的答复才会在这里显示。也可用 MCP 收件箱回复。')}

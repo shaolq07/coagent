@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="CoAgent 连接同一台 Windows 电脑上的 AI Agent。按项目共享记忆，在协作台指定下一位回答者。下载便携版，解压即用。"
+      content="CoAgent 连接同一台电脑上的 AI Agent。按项目共享记忆，在协作台指定下一位回答者。"
     />
     <meta property="og:title" content="CoAgent · 跨 Agent 协作平台" />
     <meta property="og:description" content="连接电脑上的 AI Agent，按项目共享记忆，在协作台指定谁来回复。" />
@@ -20,6 +20,7 @@
       } catch {}
     </script>
     <script defer src="site.js"></script>
+    <script defer src="loop.js"></script>
   </head>
   <body>
     <svg class="symbols" aria-hidden="true" width="0" height="0">
@@ -83,7 +84,7 @@
       <main class="wrap hero">
         <div class="message">
           <h1>跨 Agent<br />协作平台</h1>
-          <p>让电脑上的 Agent 共享项目记忆。<br />和 Claude Code 讨论，让 Codex 实现。</p>
+          <p>让电脑上的 Agent 共享项目记忆。<br />Claude Code 定方案，Codex 接着复核。</p>
           <div class="calls">
             <a class="download" download href="{{WIN}}"
               ><svg><use href="#windows" /></svg>下载 Windows 版</a
@@ -92,7 +93,7 @@
               >试试协作 <svg><use href="#down" /></svg
             ></a>
           </div>
-          <p class="build">v{{VERSION}}  ·  Windows x64  ·  {{SIZE}} MB  ·  免安装</p>
+          <p class="build">v{{VERSION}}  ·  x64  ·  {{SIZE}} MB {{MAC_LINK}}</p>
         </div>
         <div class="sculpt" aria-hidden="true">
           <svg class="traces" viewBox="0 0 900 600" fill="none" preserveAspectRatio="none">
@@ -103,7 +104,10 @@
               </linearGradient>
             </defs>
           </svg>
-          <img src="assets/loop.png" width="1800" height="1200" alt="" fetchpriority="high" />
+          <div class="ribbon">
+            <img src="assets/loop.png" width="1800" height="1200" alt="" fetchpriority="high" />
+            <canvas class="glints" hidden></canvas>
+          </div>
         </div>
       </main>
       <div class="wrap lineup">
@@ -195,17 +199,20 @@
           <li>
             <b>解压后打开 CoAgent</b>
             <p>
-              先安装并登录两款 Agent。把 ZIP 完整解压到固定文件夹，双击 CoAgent.exe。便携版自带
-              Node.js，需自备模型额度。
+              先安装并登录两款 Agent。把 ZIP 完整解压到固定文件夹。Windows 双击 CoAgent.exe，Mac 预览版双击
+              CoAgent.command。请自备模型额度。
             </p>
           </li>
           <li>
             <b>选择你要连接的 Agent</b>
-            <p>应用会自动检测本机客户端。勾选至少两位，保留「同一项目」或指定文件夹。</p>
+            <p>从自动检测到的客户端中勾选至少两位，指定一个测试项目目录。导入历史和自动加载默认关闭。</p>
           </li>
           <li>
             <b>确认配置，开始接力</b>
-            <p>核对将要改动的文件并保存。按客户端提示完成授权，在同一项目里新建会话。</p>
+            <p>
+              核对配置并保存，按客户端提示完成授权。在协作台 @
+              一位成员，需要接着讨论时勾选「本次附带同组记忆」。
+            </p>
           </li>
         </ol>
         <a class="all" href="#download"
@@ -244,8 +251,7 @@
         <details open>
           <summary>我的对话会被传到云端吗？</summary>
           <p>
-            CoAgent
-            将记忆索引以明文保存在本机。共享的上下文可能随你的提问发给接收方的模型服务。协作台发送前可以预览资料或取消「附带同组记忆」。在原客户端使用时，互联组的「自动加载」开关控制记忆注入。
+            共享记忆、留言和转交任务的正文在本机加密。项目路径、时间、原客户端日志和备份仍可能包含隐私。提问、引用、附带的记忆及客户端读取的文件可能发往模型服务。协作台每次发送都需主动勾选才会附带同组记忆，原客户端的自动加载由互联组单独控制。
           </p>
         </details>
         <details>
@@ -280,7 +286,8 @@
         <details>
           <summary>升级或卸载时，原来的记忆怎么办？</summary>
           <p>
-            升级前先退出旧版托盘，保留本机数据目录。更换应用路径后需在每组重新配置，并检查开机启动。卸载前先解除互联，这会清除对应的共享索引，原客户端里的对话仍会保留。
+            升级前退出旧版及相关客户端，私密备份 .coagent
+            目录。首次启动会加密旧版数据，旧版无法读取升级后的数据库。原互联组保留已有设置，更换路径后请逐组重新配置。卸载前先解除互联，原客户端里的对话仍会保留。
           </p>
         </details>
       </div>
@@ -291,6 +298,7 @@
           <div>
             <h2>把常用的 Agent 连起来。</h2>
             <p>Windows x64 便携版 · v{{VERSION}} · {{SIZE}} MB · 未签名</p>
+            <div class="macDownloads">{{MAC_DOWNLOADS}}</div>
           </div>
           <div class="finalAction">
             <a class="download" download href="{{WIN}}"

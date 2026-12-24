@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { FlowField, Wires, useReducedMotion, tap } from './Motion'
 import { Aurora } from './Aurora'
+import { WorkspaceFrame } from './WorkspaceFrame'
 import { Desk, FolderButton } from './Desk'
 import { summary } from './Markdown'
 import { Reply, FileWindow } from './FileView'
@@ -151,11 +152,11 @@ function blank(data) {
   return {
     name: data.groups.length ? '互联组 ' + (data.groups.length + 1) : '默认互联组',
     members: !data.groups.length && found.length === 2 ? found.map((c) => c.id) : [],
-    scope: 'project',
+    scope: 'custom',
     roots: [],
-    history: true,
+    history: false,
     live: true,
-    inject: true,
+    inject: false,
     paused: false,
   }
 }
@@ -164,7 +165,7 @@ const scopes = { project: '同一项目', custom: '指定目录', global: '全�
 const titles = {
   history: ['导入已有记忆', '读取所选 Agent 的本地历史对话'],
   live: ['持续同步', '自动记录后续提问和回复'],
-  inject: ['自动加载上下文', '打开新会话时，获取同组其他成员的记忆'],
+  inject: ['自动加载上下文', '在原客户端自动附带项目记忆，可能发往模型服务'],
 }
 function Logo({ id, size = 28 }) {
   if (id && !icons[id])
@@ -201,6 +202,7 @@ function Dialog({ title, children, close, foot }) {
   )
 }
 function App() {
+  const field = useRef({})
   const deskSession = useRef({ drafts: new Map(), locations: new Map() })
   const reduced = useReducedMotion()
   const [data, put] = useState(),
@@ -380,11 +382,28 @@ function App() {
             </p>
             <p>
               {autoClients.length > 0 &&
-                (draft.history ? '将导入可读取的历史提问和回复。' : '关闭历史导入会清除已导入的旧历史。')}
+                (draft.history
+                  ? '将导入可读取的历史提问和回复。'
+                  : active?.history
+                    ? '关闭历史导入会清除已导入的旧历史。'
+                    : '不导入旧对话。')}
               {draft.history && draft.members.includes('claude')
                 ? '包括可确定项目归属的 Claude 自动记忆文件。'
                 : ''}
-              {draft.scope === 'project' && '各项目分别建立本地索引，跨端只共享当前项目。'}
+              {draft.scope === 'project' && '在本机索引所有可识别的项目，自动加载只匹配当前项目。'}
+              {draft.scope === 'custom' && '仅索引下列目录及子目录。'}
+            </p>
+            {draft.scope === 'custom' && (
+              <div className="fileList">
+                {request.roots.map((path, i) => (
+                  <code key={i}>{path}</code>
+                ))}
+              </div>
+            )}
+            <p>
+              {draft.inject
+                ? '已开启自动加载，记忆可能随提问发往模型服务。'
+                : '不自动注入记忆。协作台可逐次选择附带资料。'}
               {plan.paths.length ? '将自动配置下列文件。已有配置会先备份，首次使用可能需在客户端授权。' : ''}
             </p>
             {picked.some((c) => !c.detected && c.mode !== 'manual') && (
@@ -429,9 +448,7 @@ function App() {
               <p>导入 Cursor 旧记录前，需在「连接检查」绑定历史目录。</p>
             )}
             {active && <p>移出成员会清除它在组内的索引。更换范围时，超出范围的记忆会被清除。</p>}
-            <p>
-              索引保存在本机。注入的内容可能随提问发送到接收方的模型服务。自动遮盖密钥无法保证过滤所有敏感信息。
-            </p>
+            <p>{draft.live && '会在本机记录新问答。'}客户端也可能自行读取项目文件。请勿在敏感项目中试用。</p>
           </>
         ),
         confirm: enterDesk ? '保存并进入协作台' : '确认并保存',
@@ -539,7 +556,7 @@ function App() {
       onPointerDownCapture={tap}
       onKeyDownCapture={tap}
     >
-      <Aurora dark={d.dark} running={motion} />
+      <Aurora dark={d.dark} running={motion} field={field} />
       <div className="brand">
         <Logo size={34} />
         CoAgent
@@ -646,11 +663,11 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.3.3</small>
+            <small>v0.4.0</small>
           </div>
         </div>
       </aside>
-      <main key={page}>
+      <WorkspaceFrame key={page} active={page === 'network'} field={field}>
         <div className="content">
           {error && (
             <div className="notice bad" role="alert">
@@ -660,13 +677,18 @@ function App() {
               </button>
             </div>
           )}
+          {d.encryption?.cleanupPending && (
+            <div className="notice bad" role="alert">
+              旧数据库日志尚未清理。请退出旧版 CoAgent 及其客户端，再重启本应用。
+            </div>
+          )}
           {page === 'network' && <Builder {...editor} />}
           {page === 'desk' && <Desk {...other} api={api} Logo={Logo} session={deskSession} choose={choose} />}
           {page === 'memory' && <Memory {...other} />}
           {page === 'health' && <Health {...other} />}
           {page === 'help' && <Help {...other} />}
         </div>
-      </main>
+      </WorkspaceFrame>
       {message && (
         <div className="toast" role="status">
           <CircleCheck />
@@ -777,7 +799,11 @@ function Builder({
                   : '本机检测到 ' +
                     detected.length +
                     ' 个可选成员。' +
-                    (count >= 2 ? '确认保存后才会配置所选成员。' : '选择至少两位，在同一项目共享记忆。')}
+                    (count < 2
+                      ? '选择至少两位，在同一项目共享记忆。'
+                      : draft.scope === 'custom' && !rootText(draft).trim()
+                        ? '请在「记忆共享」中添加项目目录。'
+                        : '确认保存后才会配置所选成员。')}
           </p>
         </div>
         <div className="actions">
@@ -964,11 +990,12 @@ function Builder({
             </div>
           )}
           {draft.scope === 'custom' && (
-            <>
+            <div className="projectRoots">
               <textarea
                 aria-label="指定目录"
+                rows={Math.min(4, Math.max(1, draft.roots.length))}
                 value={rootText(draft)}
-                placeholder="项目绝对路径，每行一个。目录之间相互隔离。"
+                placeholder="项目文件夹路径，每行一个"
                 onChange={(e) => change({ roots: e.target.value.split('\n') })}
               />
               {d.picker && (
@@ -980,7 +1007,7 @@ function Builder({
                   />
                 </div>
               )}
-            </>
+            </div>
           )}
           {onlyMcp ? (
             <div className="toolOnly">
@@ -1001,9 +1028,7 @@ function Builder({
                       ? '仅导入支持历史读取的成员记录'
                       : key === 'live' && picked.some((c) => c.mode === 'hook')
                         ? '按成员能力同步提问或回复'
-                        : key === 'inject' && picked.some((c) => !c.native)
-                          ? '启用会话加载或首轮检索引导'
-                          : desc}
+                        : desc}
                   </small>
                 </span>
                 <input
@@ -1422,7 +1447,7 @@ function Help({ d }) {
       {[
         [
           '第一次连接',
-          '在「Agent 互联」勾选成员和共享范围，点击「建立互联」并核对即将修改的文件。默认只在相同 Git 根目录或工作目录间共享，但会在本机索引所有可识别的项目。只允许部分目录时选「指定目录」。',
+          '勾选成员并选择项目文件夹。新组仅索引指定目录内的新记录。需要跨端自动接续时，请开启「自动加载上下文」，核对范围和文件后确认。选择「同一项目」会索引所有可识别项目。',
         ],
         [
           '添加其他 Agent',
@@ -1430,7 +1455,7 @@ function Help({ d }) {
         ],
         [
           '在协作台提问',
-          '主页保存的成员都会出现在本组的 @ 名单里。选好项目，输入 @dsh 或 @agy 等名称来指定回复者。直接回复只运行被点名的本机命令。客户端转交需要对方在同一项目接收，最多等待一小时。开启持续同步和自动加载后，组内成员可接续同一项目的问答。',
+          '选好项目，输入 @ 查看本组成员。直接回复会启动指定成员的本机命令行，转交则等待原客户端领取，最多一小时。需要接续上轮讨论时，勾选「本次附带同组记忆」或引用回答。开启「持续同步」后，问答将写入共享记忆。',
         ],
         [
           '怎样查看回答中的文件？',
@@ -1442,7 +1467,7 @@ function Help({ d }) {
         ],
         [
           '记忆与隐私',
-          '本机 SQLite 以明文保存过滤后的提问、回复和笔记。系统只将部分同组记录作为参考上下文，不复制整个聊天窗口。使用云模型仍可能将这些资料送往相应服务。敏感项目请排除。',
+          '共享记忆、留言和转交任务的正文在本机加密。项目路径、来源、时间及原客户端记录不在保护范围内。开启自动加载、手动附带记忆或引用时，相关内容可能发往模型服务。',
         ],
         [
           '同步方式',

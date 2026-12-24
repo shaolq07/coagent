@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { dirname, resolve, isAbsolute, relative, sep, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+import { openVault } from './vault.mjs'
 
 export const standard = ['codex', 'claude', 'antigravity', 'dsh']
 export const agents = [...standard, 'cursor', 'opencode']
@@ -75,6 +76,14 @@ export function clean(value) {
 }
 
 const taskLifetime = 60 * 60 * 1000
+export function memoryText(alias = '') {
+  const p = alias ? alias + '.' : ''
+  return `coagent_read(${p}body,'memory',${p}gid,${p}agent,${p}project,${p}fingerprint)`
+}
+const bodyColumn = memoryText() + ' AS body'
+const message = "coagent_read(body,'mail',gid,sender,recipient,project,at)"
+const questionColumn = "coagent_read(question,'question',id,gid,agent,project) AS question"
+const contextColumn = "coagent_read(context,'context',id,gid,agent,project) AS context"
 const taskId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function taskPrompt(row) {
@@ -157,11 +166,23 @@ export function groupConfig(input, groups, allowed = agents) {
 }
 
 export class Store {
+  #vault
   constructor(data) {
     mkdirSync(data, { recursive: true, mode: 0o700 })
-    this.db = new DatabaseSync(join(data, 'coagent.sqlite'))
+    const path = join(data, 'coagent.sqlite')
+    const existing = existsSync(path)
+    this.db = new DatabaseSync(path)
+    try {
+      this.initialize()
+      this.#vault = openVault(this, data, existing)
+    } catch (e) {
+      this.db.close()
+      throw e
+    }
+  }
+  initialize() {
     this.db.exec(
-      'PRAGMA busy_timeout=3000;PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA secure_delete=ON;' +
+      'PRAGMA busy_timeout=6000;PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;PRAGMA secure_delete=ON;PRAGMA temp_store=MEMORY;PRAGMA trusted_schema=OFF;' +
         schema,
     )
     // The desktop app and hook subprocesses can race on the first upgrade.
@@ -175,6 +196,7 @@ export class Store {
   }
   close() {
     this.db.close()
+    this.#vault.close()
   }
   all(sql, ...args) {
     return this.db.prepare(sql).all(...args)
@@ -197,7 +219,9 @@ export class Store {
     }
   }
   groups() {
-    return this.all('SELECT cfg FROM groups ORDER BY rowid').map((r) => JSON.parse(r.cfg))
+    return this.all("SELECT coagent_read(cfg,'group',id) AS cfg FROM groups ORDER BY rowid").map((r) =>
+      JSON.parse(r.cfg),
+    )
   }
   forAgent(agent) {
     return this.groups().find((g) => g.members.includes(agent) && !g.paused)
@@ -220,14 +244,14 @@ export class Store {
       agent,
       directory(cwd),
       dir,
-      text,
-      context,
+      this.#vault.seal(text, 'question', id, gid, agent, dir),
+      this.#vault.seal(context, 'context', id, gid, agent, dir),
       at,
     )
   }
   task(id) {
     const row = this.one(
-      'SELECT state,answer,end,shared FROM desk_tasks WHERE id=? AND at>?',
+      "SELECT state,coagent_read(answer,'answer',id,gid,agent,project) AS answer,end,shared FROM desk_tasks WHERE id=? AND at>?",
       id,
       Date.now() - taskLifetime,
     )
@@ -256,10 +280,13 @@ export class Store {
       if (!dir) return false
       const end = Date.now()
       const row = this.one(
-        "UPDATE desk_tasks SET state='done',answer=?,end=?,shared=?,context='' WHERE id=? AND gid=? AND agent=? AND project=? AND state='delivered' AND at>? AND (? IS NULL OR session=?) RETURNING question,cwd,at",
-        answer,
+        "UPDATE desk_tasks SET state='done',answer=?,end=?,shared=?,context=? WHERE id=? AND gid=? AND agent=? AND project=? AND state='delivered' AND at>? AND (? IS NULL OR session=?) RETURNING " +
+          questionColumn +
+          ',cwd,at',
+        this.#vault.seal(answer, 'answer', id, g.id, agent, dir),
         end,
         Number(g.live),
+        this.#vault.seal('', 'context', id, g.id, agent, dir),
         id,
         g.id,
         agent,
@@ -309,7 +336,11 @@ export class Store {
       }
       this.run('DELETE FROM seen WHERE gid=?', g.id)
     }
-    this.run('INSERT OR REPLACE INTO groups(id,cfg) VALUES(?,?)', g.id, JSON.stringify(g))
+    this.run(
+      'INSERT OR REPLACE INTO groups(id,cfg) VALUES(?,?)',
+      g.id,
+      this.#vault.seal(JSON.stringify(g), 'group', g.id),
+    )
   }
   reassign(g) {
     for (const table of ['memory', 'mail']) {
@@ -326,20 +357,33 @@ export class Store {
           continue
         }
         if (table === 'mail') {
-          this.run('UPDATE mail SET project=?' + where, dir, ...params)
+          this.run(
+            `UPDATE mail SET project=?,body=coagent_seal(${message},'mail',gid,sender,recipient,?,at)` +
+              where,
+            dir,
+            dir,
+            ...params,
+          )
           continue
         }
         // A moved hook record must still deduplicate against a history rescan.
         for (const row of this.all(
-          'SELECT id,agent,session,role,body,pinned FROM memory' + where,
+          'SELECT id,agent,session,role,' + bodyColumn + ',pinned FROM memory' + where,
           ...params,
         )) {
-          const key = fingerprint(g.id, row.agent, row.session, dir, row.role, row.body)
+          const key = this.#vault.mark(fingerprint(g.id, row.agent, row.session, dir, row.role, row.body))
           const duplicate = this.one('SELECT id FROM memory WHERE fingerprint=?', key)
           if (duplicate) {
             if (row.pinned) this.run('UPDATE memory SET pinned=1 WHERE id=?', duplicate.id)
             this.run('DELETE FROM memory WHERE id=?', row.id)
-          } else this.run('UPDATE memory SET project=?,fingerprint=? WHERE id=?', dir, key, row.id)
+          } else
+            this.run(
+              'UPDATE memory SET project=?,fingerprint=?,body=? WHERE id=?',
+              dir,
+              key,
+              this.#vault.seal(row.body, 'memory', g.id, row.agent, dir, key),
+              row.id,
+            )
         }
       }
     }
@@ -377,7 +421,7 @@ export class Store {
     if (source === 'hook' && !g.live) return false
     const body = clean(e.text)
     if (!body) return false
-    const key = fingerprint(g.id, e.agent, session, dir, e.role, body)
+    const key = this.#vault.mark(fingerprint(g.id, e.agent, session, dir, e.role, body))
     const cwd = directory(e.cwd)
     if (!cwd) return false
     const result = this.run(
@@ -388,7 +432,7 @@ export class Store {
       dir,
       Math.trunc(e.at),
       e.role,
-      body,
+      this.#vault.seal(body, 'memory', g.id, e.agent, dir, key),
       key,
       source,
       cwd,
@@ -408,7 +452,7 @@ export class Store {
     if (!g.history || !g.members.includes('claude') || g.paused) return 0
     const sessions = new Set(notes.map((n) => n.session))
     const existing = this.all(
-      "SELECT id,session,body,project,pinned FROM memory WHERE gid=? AND source='auto'",
+      'SELECT id,session,' + bodyColumn + ",project,pinned FROM memory WHERE gid=? AND source='auto'",
       g.id,
     )
     const old = new Map(existing.map((r) => [r.session, r]))
@@ -439,7 +483,7 @@ export class Store {
       }
     }
     if (query) {
-      where.push('(instr(lower(body),lower(?))>0 OR instr(lower(project),lower(?))>0)')
+      where.push('(instr(lower(project),lower(?))>0 OR instr(lower(' + memoryText() + '),lower(?))>0)')
       args.push(query, query)
     }
     const base = ' FROM memory WHERE ' + where.join(' AND ')
@@ -447,7 +491,9 @@ export class Store {
     return {
       total,
       items: this.all(
-        'SELECT id,gid,agent,at,project,role,body,pinned,source' +
+        'SELECT id,gid,agent,at,project,role,' +
+          bodyColumn +
+          ',pinned,source' +
           base +
           ' ORDER BY pinned DESC,at DESC,id DESC LIMIT ? OFFSET ?',
         ...args,
@@ -456,10 +502,10 @@ export class Store {
       ),
     }
   }
-  context(agent, cwd, session, { delta = false, preview = false, desk = false } = {}) {
+  context(agent, cwd, session, { delta = false, preview = false, desk = false, manual = false } = {}) {
     const g = this.forAgent(agent),
       dir = scope(g, cwd)
-    if (!dir || !g.inject) return ''
+    if (!dir || (!g.inject && !(desk === true && manual === true))) return ''
     // A desk preview is always local to the selected project, even in a
     // global group, and must never consume a letter, task or session cursor.
     if (desk) {
@@ -486,7 +532,10 @@ export class Store {
         const row = this.one(
           "UPDATE desk_tasks SET state='delivered',session=? WHERE id=(SELECT id FROM desk_tasks WHERE " +
             where +
-            " AND state='queued' ORDER BY at,rowid LIMIT 1) RETURNING id,question,context",
+            " AND state='queued' ORDER BY at,rowid LIMIT 1) RETURNING id," +
+            questionColumn +
+            ',' +
+            contextColumn,
           key[2],
           ...route,
         )
@@ -510,7 +559,9 @@ export class Store {
     const mails = pending
       ? []
       : this.all(
-          'SELECT * FROM mail WHERE gid=? AND recipient=? AND delivered=0' +
+          'SELECT id,sender,at,' +
+            message +
+            ' AS body FROM mail WHERE gid=? AND recipient=? AND delivered=0' +
             condition +
             ' ORDER BY id LIMIT 4',
           g.id,
@@ -525,7 +576,9 @@ export class Store {
     // Otherwise a full group or pinned notes may crowd out the previous answer.
     const latest = desk
       ? this.all(
-          "SELECT id,agent,at,role,project,body FROM memory WHERE gid=? AND source='desk'" +
+          'SELECT id,agent,at,role,project,' +
+            bodyColumn +
+            " FROM memory WHERE gid=? AND source='desk'" +
             condition +
             ' ORDER BY id DESC LIMIT 2',
           g.id,
@@ -534,7 +587,10 @@ export class Store {
       : []
     const rows = peers.map((a) => {
       const base =
-        'SELECT id,agent,at,role,project,body,pinned FROM memory WHERE gid=? AND agent=? AND id>?' + condition
+        'SELECT id,agent,at,role,project,' +
+        bodyColumn +
+        ',pinned FROM memory WHERE gid=? AND agent=? AND id>?' +
+        condition
       const args = [g.id, a, last, ...params]
       const recent = this.all(
         base + ' ORDER BY pinned DESC,(project=?) DESC,at DESC,id DESC LIMIT 10',
@@ -610,14 +666,15 @@ export class Store {
       }
     if (tool === 'coagent_send') {
       check(peers.includes(args.to) && clean(args.text), '收件方不在同一互联组或消息无效')
+      const at = Date.now()
       const result = this.run(
         'INSERT INTO mail(gid,sender,recipient,project,body,at,cwd) VALUES(?,?,?,?,?,?,?)',
         g.id,
         agent,
         args.to,
         dir,
-        clean(args.text),
-        Date.now(),
+        this.#vault.seal(clean(args.text), 'mail', g.id, agent, args.to, dir, at),
+        at,
         directory(cwd),
       )
       return { id: result.lastInsertRowid, queued: true }
@@ -628,7 +685,9 @@ export class Store {
     }
     if (tool === 'coagent_inbox') {
       const messages = this.all(
-        'SELECT id,gid,sender,recipient,project,body,at,delivered FROM mail WHERE gid=? AND recipient=?' +
+        'SELECT id,gid,sender,recipient,project,' +
+          message +
+          ' AS body,at,delivered FROM mail WHERE gid=? AND recipient=?' +
           (g.scope === 'global' ? '' : ' AND project=?') +
           (needsOrigin(g, dir) ? ' AND cwd IS NOT NULL' : '') +
           ' ORDER BY delivered,id DESC LIMIT 30',
@@ -638,7 +697,11 @@ export class Store {
       )
       for (const m of messages) this.run('UPDATE mail SET delivered=1 WHERE id=?', m.id)
       const tasks = this.all(
-        "SELECT id,question,context,at FROM desk_tasks WHERE gid=? AND agent=? AND project=? AND state IN ('queued','delivered') AND at>? ORDER BY at,rowid LIMIT 4",
+        'SELECT id,' +
+          questionColumn +
+          ',' +
+          contextColumn +
+          ",at FROM desk_tasks WHERE gid=? AND agent=? AND project=? AND state IN ('queued','delivered') AND at>? ORDER BY at,rowid LIMIT 4",
         g.id,
         agent,
         dir,

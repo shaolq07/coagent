@@ -74,6 +74,37 @@ async function compare(page, a, b) {
   )
 }
 
+async function checkWorkspaceFrame(page, webgl) {
+  const frame = page.locator('.workspaceFrame[data-lgs-surface][data-lgs-ready]')
+  await frame.waitFor()
+  assert.equal(await page.locator('[data-lgs-surface]').count(), 1)
+  assert.equal(await frame.locator('main .scope select:visible').count(), 1)
+  const bounds = await frame.boundingBox()
+  assert.ok(bounds.x >= -1 && bounds.x + bounds.width <= page.viewportSize().width + 1)
+  // Compare geometry, not Playwright's SVG paint bounds (which include stroke joins).
+  await page.waitForFunction(() => {
+    const host = document.querySelector('.workspaceFrame')
+    const bounds = host.getBoundingClientRect()
+    return ['main', '[data-lgs-outline] path'].every((selector) => {
+      const box = host.querySelector(selector)?.getBoundingClientRect()
+      return box && ['x', 'y', 'width', 'height'].every((key) => Math.abs(box[key] - bounds[key]) < 1)
+    })
+  })
+  if (webgl) {
+    const canvas = frame.locator('canvas.frameRefraction[data-ready]')
+    await canvas.waitFor()
+    assert.equal(await canvas.evaluate((el) => getComputedStyle(el).pointerEvents), 'none')
+    assert.ok(
+      await canvas.evaluate((el) => {
+        const gl = el.getContext('webgl2')
+        const program = gl?.getParameter(gl.CURRENT_PROGRAM)
+        return !!program && gl.getProgramParameter(program, gl.LINK_STATUS)
+      }),
+      'Expected the workspace refraction shader to be active',
+    )
+  }
+}
+
 async function checkField(page) {
   const field = page.locator('.diagram canvas.flowField')
   const rail = page.locator('aside canvas.railFlow')
@@ -158,6 +189,12 @@ try {
   const page = await workspace('no-preference')
   const button = (name) => page.getByRole('button', { name, exact: true })
   await checkField(page)
+  const webgl = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2')
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    return !!gl && !matchMedia('(prefers-reduced-transparency: reduce), (forced-colors: active)').matches
+  })
+  await checkWorkspaceFrame(page, webgl)
   await button('Codex').click()
   await button('Claude Code').click()
   await checkWires(page, 2)
@@ -177,6 +214,7 @@ try {
   await press(page, toggle, page.locator('.option').first())
   assert.equal(await toggle.isChecked(), !checked)
   await toggle.click()
+  await page.getByRole('textbox', { name: '指定目录' }).fill(home)
   await press(page, button('建立互联'))
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
@@ -193,6 +231,7 @@ try {
   for (const width of [768, 390, 360]) {
     await page.setViewportSize({ width, height: 844 })
     await page.waitForTimeout(350)
+    await checkWorkspaceFrame(page, webgl)
     const overflow = await page.evaluate(() =>
       [...document.querySelectorAll('html,body,.app,header,main,.content')]
         .filter((el) => el.scrollWidth > el.clientWidth + 1)

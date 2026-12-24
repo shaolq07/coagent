@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -13,7 +14,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("CoAgent")]
 [assembly: AssemblyProduct("CoAgent")]
-[assembly: AssemblyVersion("0.3.3.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 internal sealed class Tray : ApplicationContext
 {
@@ -34,6 +35,25 @@ internal sealed class Tray : ApplicationContext
     [STAThread]
     private static void Main(string[] args)
     {
+        // Packaged hooks call this before the single-instance UI check. Never
+        // put key material in process arguments, environment variables or logs.
+        if (args.Length == 1 && (args[0] == "--vault-seal" || args[0] == "--vault-open"))
+        {
+            try
+            {
+                bool seal = args[0] == "--vault-seal";
+                byte[] input = Convert.FromBase64String(Console.In.ReadToEnd());
+                if (seal && input.Length != 32) throw new InvalidDataException();
+                byte[] purpose = System.Text.Encoding.UTF8.GetBytes("CoAgent.Memory.v1");
+                byte[] result = seal
+                    ? ProtectedData.Protect(input, purpose, DataProtectionScope.CurrentUser)
+                    : ProtectedData.Unprotect(input, purpose, DataProtectionScope.CurrentUser);
+                if (!seal && result.Length != 32) throw new InvalidDataException();
+                Console.Write(Convert.ToBase64String(result));
+            }
+            catch { Environment.ExitCode = 1; }
+            return;
+        }
         bool background = Array.IndexOf(args, "--background") >= 0;
         // A single auto-reset event is both the per-session lock and the wakeup
         // channel. A second launch never needs the server URL or token.

@@ -1,4 +1,4 @@
-// Assemble a static, self-contained site from an already tested Windows ZIP.
+// Assemble a static, self-contained site from the verified release archives.
 // Never advertise a package from a different revision or an unpublished URL.
 import { copyFileSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { join, resolve, relative } from 'node:path'
@@ -6,19 +6,32 @@ import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { zipSync } from 'fflate'
 import { catalog } from '../backend/catalog.mjs'
-import { extraCli } from '../backend/extra-cli.mjs'
-import { moreCli } from '../backend/more-cli.mjs'
-import { agyCli } from '../backend/agy-direct.mjs'
+import { supportsDirectReply } from '../backend/runner.mjs'
 import { drawLoop } from './loop-art.mjs'
+import { buildSync } from 'esbuild'
 const root = resolve(import.meta.dirname, '..')
 const read = (p) => readFileSync(join(root, p), 'utf8')
 const v = JSON.parse(read('package.json')).version
-const version = 'v' + v,
-  archive = 'CoAgent-' + v + '-win-x64.zip'
-const bytes = readFileSync(join(root, 'release', archive))
-const digest = createHash('sha256').update(bytes).digest('hex')
-const sums = digest + '  ' + archive + '\n'
-assert.equal(read('release/' + version + '/SHA256SUMS.txt'), sums, '版本或校验值不匹配，请重新构建便携包。')
+assert.match(v, /^\d+\.\d+\.\d+$/)
+const version = 'v' + v
+const sums = read('release/' + version + '/SHA256SUMS.txt')
+// Select from fixed filenames only. A Windows-only manifest must never pick up
+// leftover macOS archives from an older build of the same version.
+const packages = [{ platform: 'win-x64', label: 'Windows' }]
+if (sums.trimEnd().split('\n').length === 3) {
+  packages.push(
+    { platform: 'macos-arm64', label: 'macOS · Apple 芯片' },
+    { platform: 'macos-x64', label: 'macOS · Intel' },
+  )
+}
+const downloads = packages.map(({ platform, label }) => {
+  const name = 'CoAgent-' + v + '-' + platform + '.zip'
+  const bytes = readFileSync(join(root, 'release', name))
+  const digest = createHash('sha256').update(bytes).digest('hex')
+  return { label, bytes, path: 'downloads/' + name, line: digest + '  ' + name + '\n' }
+})
+assert.equal(sums, downloads.map((d) => d.line).join(''), '版本或校验值不匹配，请重新构建便携包。')
+const [win, ...mac] = downloads
 const site = join(root, 'release', version, 'site')
 const entries = new Set()
 function out(file) {
@@ -26,7 +39,7 @@ function out(file) {
   return join(site, file)
 }
 for (const folder of ['assets', 'downloads']) mkdirSync(join(site, folder), { recursive: true })
-writeFileSync(out('downloads/' + archive), bytes)
+for (const item of downloads) writeFileSync(out(item.path), item.bytes)
 writeFileSync(out('downloads/SHA256SUMS.txt'), sums)
 for (const name of ['style.css', 'site.js']) copyFileSync(join(root, 'site', name), out(name))
 for (const name of ['network', 'night', 'directory'])
@@ -79,6 +92,14 @@ assert(
 )
 writeFileSync(out('assets/mark.svg'), brand)
 drawLoop(out('assets/loop.png'))
+// A classic script also works from an extracted site preview opened via file://.
+buildSync({
+  entryPoints: [join(root, 'site/loop.js')],
+  bundle: true,
+  format: 'iife',
+  minify: true,
+  outfile: out('loop.js'),
+})
 const native = {
   codex: 'Codex',
   claude: 'Claude Code',
@@ -88,13 +109,7 @@ const native = {
   opencode: 'OpenCode',
 }
 const all = { ...native, ...Object.fromEntries(catalog.map((c) => [c.id, c.name])) }
-const direct = new Set([
-  'codex',
-  'claude',
-  ...Object.keys(extraCli),
-  ...Object.keys(moreCli),
-  ...Object.keys(agyCli),
-])
+const direct = new Set(Object.keys(all).filter(supportsDirectReply))
 const alias = {
   codex: 'cx',
   dsh: 'deepseek',
@@ -145,9 +160,13 @@ const agentRows = Object.entries(all)
   })
   .join('\n')
 const values = {
-  WIN: 'downloads/' + archive,
+  WIN: win.path,
+  MAC_LINK: mac.length ? '<a href="#download">macOS 预览</a>' : '',
+  MAC_DOWNLOADS: mac
+    .map((d) => '<a class="macDownload" download href="' + d.path + '">' + d.label + '</a>')
+    .join('\n'),
   VERSION: v,
-  SIZE: (bytes.length / 1e6).toFixed(1),
+  SIZE: (win.bytes.length / 1e6).toFixed(1),
   COUNT: Object.keys(all).length,
   DIRECT: direct.size,
   LOGOS: logoRow,
@@ -169,4 +188,4 @@ for (const file of readdirSync(site, { recursive: true, withFileTypes: true })) 
 }
 const bundle = join(root, 'release', 'CoAgent-site-' + v + '.zip')
 writeFileSync(bundle, zipSync(files, { level: 0 }))
-console.log('Static site:', site, '\nBundle:', bundle, '\nWindows SHA256:', digest)
+console.log('Static site:', site, '\nBundle:', bundle, '\nSHA256:\n' + sums)

@@ -21,6 +21,6 @@ if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) {
     throw 'Missing CoAgent.ico. Run npm run package:win to build the shared icon first.'
 }
 & $compiler '/nologo' '/target:winexe' '/optimize+' '/codepage:65001' `
-    '/reference:System.Windows.Forms.dll' '/reference:System.Drawing.dll' `
+    '/reference:System.Windows.Forms.dll' '/reference:System.Drawing.dll' '/reference:System.Security.dll' `
     "/win32icon:$icon" "/out:$target" $source
 if ($LASTEXITCODE -ne 0) { throw "Tray compilation failed ($LASTEXITCODE)." }

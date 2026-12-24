@@ -1,6 +1,6 @@
 {
   "name": "coagent-local",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -14,6 +14,7 @@
     "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=3 test/*.test.mjs",
     "dev": "npm run build && npm start",
     "package:win": "npm run build && node scripts/package.mjs",
+    "package:mac": "node scripts/package-mac.mjs",
     "test:motion": "node --disable-warning=ExperimentalWarning scripts/motion-smoke.mjs",
     "test:ui": "node --disable-warning=ExperimentalWarning scripts/ui-smoke.mjs",
     "test:files": "node --disable-warning=ExperimentalWarning scripts/files-smoke.mjs",
@@ -28,6 +29,7 @@
     "@lobehub/icons-static-svg": "^1.107.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "jsonc-parser": "^3.3.1",
+    "liquid-glass-surfaces": "0.1.0-rc.0",
     "lucide-react": "^1.96.0",
     "marked": "^18.4.4",
     "papaparse": "^5.7.2",

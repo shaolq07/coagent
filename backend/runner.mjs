@@ -7,13 +7,14 @@ import { parse } from 'smol-toml'
 import { extraCli } from './extra-cli.mjs'
 import { moreCli } from './more-cli.mjs'
 import { agyCli } from './agy-direct.mjs'
+import { reviewCli } from './review-cli.mjs'
 import { findDshDesktop, prepareDshDirect, shouldRetryDshAccount } from './dsh-direct.mjs'
-const adapters = Object.assign(Object.create(null), extraCli, moreCli, agyCli)
+const adapters = Object.assign(Object.create(null), extraCli, moreCli, agyCli, reviewCli)
 
 const win = process.platform === 'win32'
 const limit = 8 * 1024 * 1024
 const timeout = 5 * 60 * 1000
-const supported = (agent) =>
+export const supportsDirectReply = (agent) =>
   typeof agent === 'string' && (agent === 'codex' || agent === 'claude' || !!adapters[agent])
 const argv = {
   codex: [
@@ -67,7 +68,7 @@ function file(path, mode) {
 // Resolve before changing cwd. Never pass a shell, a bare command, or a .cmd
 // wrapper to spawn. On Windows launch known npm JS entry points with our Node.
 export function findCli(agent, env = process.env) {
-  if (!supported(agent)) return null
+  if (!supportsDirectReply(agent)) return null
   const dirs = (env.PATH || env.Path || '').split(delimiter).map((d) => d.replace(/^"(.+)"$/, '$1'))
   if (win && env.LOCALAPPDATA && agent === 'codex')
     dirs.push(join(env.LOCALAPPDATA, 'Programs/OpenAI/Codex/bin'))
@@ -76,6 +77,8 @@ export function findCli(agent, env = process.env) {
   if (home) dirs.push(join(home, '.local/bin'))
   if (home && agent === 'opencode') dirs.push(join(home, '.opencode/bin'))
   const adapter = adapters[agent]
+  if (home && adapter?.homeBin) dirs.push(join(home, adapter.homeBin))
+  if (process.platform === 'darwin' && env === process.env) dirs.push('/opt/homebrew/bin', '/usr/local/bin')
   if (win && adapter?.locations)
     for (const path of adapter.locations(env)) {
       if (isAbsolute(path) && /\.exe$/i.test(path) && file(path, constants.X_OK))
@@ -153,7 +156,11 @@ function failure(detail, agent) {
     return '登录状态不可用，请在对应客户端登录后重试。'
   }
   if (/rate.limit|usage.limit|quota|429\b/i.test(detail)) return '客户端额度不足或请求过于频繁，请稍后重试。'
-  if (/unexpected argument|unknown option|unrecognized option|unknown feature/i.test(detail))
+  if (
+    /unexpected argument|unknown (?:option|argument)|unrecognized (?:option|argument)|unknown feature/i.test(
+      detail,
+    )
+  )
     return '当前命令行版本不支持所需的只读选项，请升级客户端后重试。'
   return '客户端未能完成任务，请在对应客户端检查登录、网络和模型设置。'
 }
@@ -195,7 +202,7 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
   async function start() {
     const fail = (message) => reject(new Error(message))
     if (
-      !supported(agent) ||
+      !supportsDirectReply(agent) ||
       typeof cwd !== 'string' ||
       !isAbsolute(cwd) ||
       typeof prompt !== 'string' ||
@@ -221,7 +228,7 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
     try {
       if (agent === 'dsh') launch = prepareDshDirect(command, env, cwd)
       if (adapter?.workspace) {
-        onProgress?.('正在核对本机登录状态')
+        onProgress?.(adapter.preparing ?? '正在核对本机登录状态')
         launch = await adapter.workspace(command, env, controller.signal)
         if (controller.signal.aborted) return fail('任务已停止。')
       }

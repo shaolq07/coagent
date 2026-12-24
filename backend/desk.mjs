@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
-import { check, directory, scope, clean, names } from './store.mjs'
+import { check, directory, scope, clean, names, memoryText } from './store.mjs'
 import { findCli, runCli } from './runner.mjs'
 
 const keepFor = 60 * 60 * 1000
@@ -22,7 +22,7 @@ export class Desk {
     const members = this.store.groups().flatMap((g) => g.members)
     return {
       available: Object.fromEntries(members.map((id) => [id, !!this.find(id)])),
-      picker: process.platform === 'win32',
+      picker: ['win32', 'darwin'].includes(process.platform),
       running: this.active?.job.id || null,
       recent: this.jobs.at(-1)?.cwd || '',
     }
@@ -66,7 +66,7 @@ export class Desk {
     // Only show the retained, filtered copy. A deleted prompt must stay
     // deleted, and temporary (live sync off) turns never enter this query.
     const rows = this.store.all(
-      `SELECT a.id, a.agent, a.at, a.body AS answer, q.body AS question
+      `SELECT a.id, a.agent, a.at, ${memoryText('a')} AS answer, ${memoryText('q')} AS question
        FROM memory a LEFT JOIN memory q
        ON q.session=a.session AND q.agent=a.agent AND q.gid=a.gid AND q.project=a.project
           AND q.source='desk' AND q.role='user' AND q.cwd IS NOT NULL
@@ -78,7 +78,7 @@ export class Desk {
     )
     return { project, items: rows.slice(0, 10), next: rows.length > 10 ? rows[9].id : null }
   }
-  prepare({ agent, cwd, replyTo, memory = true }) {
+  prepare({ agent, cwd, replyTo, memory = false }) {
     check(
       typeof agent === 'string' && this.store.groups().some((g) => g.members.includes(agent)),
       '请选择已保存互联组中的成员',
@@ -117,8 +117,8 @@ export class Desk {
         })
     }
     const text =
-      g.inject && memory === true
-        ? this.store.context(agent, path, 'desk', { preview: true, desk: true })
+      memory === true
+        ? this.store.context(agent, path, 'desk', { preview: true, desk: true, manual: true })
         : ''
     return { project, cwd: path, group: g, context: [text, quote].filter(Boolean).join('\n\n') }
   }
@@ -152,7 +152,7 @@ export class Desk {
       project,
       gid: g.id,
       replyTo: p.replyTo || '',
-      memory: p.memory !== false,
+      memory: p.memory === true,
       channel: inbox ? 'inbox' : 'direct',
       question: p.question.trim(),
       start: clock(),

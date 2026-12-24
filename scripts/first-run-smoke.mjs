@@ -1,8 +1,10 @@
-// Windows: node scripts/first-run-smoke.mjs [--baseline]
+// Windows: node scripts/first-run-smoke.mjs [--baseline | --upgrade]
+// --upgrade also needs the original, unmodified v0.3.3 release ZIP.
 // COAGENT_TEST_PACKAGE can point at a freshly extracted CoAgent directory.
 // Only the test driver uses developer dependencies. The app runs from its copy.
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import {
   cpSync,
@@ -71,7 +73,9 @@ function environment(name) {
   }
 }
 
-async function desktop(env, run) {
+async function desktop(env, run, folder = cwd) {
+  const cwd = folder
+  const bin = join(folder, 'node.exe')
   // Fail closed before starting the app if this OS resolves the real user's
   // profile despite the simulation.
   const probe = spawnSync(
@@ -152,6 +156,7 @@ try {
     fresh(state)
     assert.equal(state.data, join(blank.HOME, '.coagent'))
     assert.ok(existsSync(join(state.data, 'coagent.sqlite')))
+    if (!baseline) assert.equal(state.encryption.protection, 'dpapi')
     const list = [...state.clients, ...(await api('catalog')).items]
     assert.equal(new Set(list.map((c) => c.id)).size, 22)
     assert.ok(list.every((c) => !c.detected))
@@ -176,6 +181,9 @@ try {
       assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 0)
       await button('选中已检测项').click()
       assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 2)
+      assert.equal(await page.getByLabel('共享范围').inputValue(), 'custom')
+      assert(await button('建立互联').isDisabled())
+      await page.getByRole('textbox', { name: '指定目录' }).fill(create(join(pair.HOME, '测试项目')))
       await button('建立互联').click()
       await button('确认并保存').waitFor()
       await page.keyboard.press('Escape')
@@ -268,6 +276,12 @@ try {
     })
     assert.equal(result.status, 0)
     assert.equal((await api('state')).total, 1)
+    if (!baseline) {
+      for (const suffix of ['', '-wal']) {
+        const file = join(home, '.coagent', 'coagent.sqlite' + suffix)
+        if (existsSync(file)) assert.ok(!readFileSync(file).includes(Buffer.from('本机测试通过')))
+      }
+    }
   })
   await desktop(env, async (api) => {
     const state = await api('state')
@@ -275,7 +289,8 @@ try {
     const group = state.groups[0]
     assert.deepEqual(group.members.sort(), [...recipients].sort())
     assert.ok(recipients.every((id) => state.clients.some((c) => c.id === id && c.installed && c.active)))
-    const preview = await api('deskPreview', { agent: 'codex', cwd: project })
+    if (!baseline) assert.equal((await api('deskPreview', { agent: 'codex', cwd: project })).context, '')
+    const preview = await api('deskPreview', { agent: 'codex', cwd: project, memory: true })
     assert.match(preview.context, /本机测试通过/)
     await api('remove', { id: group.id })
     fresh(await api('state'))
@@ -283,6 +298,62 @@ try {
     checkUnselected()
   })
   console.log('PASS selected configuration only, packaged hook, restart, shared context, clean disconnect')
+  if (!baseline && process.argv.includes('--upgrade')) {
+    const zip = resolve('release', 'CoAgent-0.3.3-win-x64.zip')
+    const old = create(join(root, '旧版本'))
+    assert.equal(
+      createHash('sha256').update(readFileSync(zip)).digest('hex'),
+      '657ab1b5445098cbd86b457a4c5ebdd40da51b1e58ec8c5ca6a8f0d309457968',
+    )
+    execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', zip, '-C', old], {
+      windowsHide: true,
+    })
+    const fixture = environment('升级用户')
+    const path = create(join(fixture.HOME, '升级项目'))
+    const text = 'Legacy release test 确认升级后保留上下文'
+    const db = join(fixture.HOME, '.coagent', 'coagent.sqlite')
+    for (const id of recipients) write(join(fixture.HOME, '.local/bin', id + '.exe'))
+    let group
+    await desktop(
+      fixture,
+      async (api) => {
+        fresh(await api('state'))
+        group = (
+          await api('save', {
+            name: '升级测试组',
+            members: recipients,
+            scope: 'custom',
+            roots: [path],
+            live: true,
+            history: false,
+            inject: true,
+          })
+        ).group
+        await api('note', { agent: 'claude', cwd: path, text })
+        await api('pin', { id: (await api('list')).items[0].id, pinned: true })
+      },
+      join(old, 'CoAgent'),
+    )
+    assert(readFileSync(db).includes(Buffer.from(text)))
+    for (let i = 0; i < 2; i++) {
+      await desktop(fixture, async (api) => {
+        const state = await api('state')
+        assert.deepEqual(state.groups, [group])
+        assert.equal(state.encryption.protection, 'dpapi')
+        assert.equal(state.encryption.cleanupPending, false)
+        const entries = await api('list', { query: 'Legacy', pinned: true })
+        assert.equal(entries.total, 1)
+        assert.equal(entries.items[0].body, text)
+        const turn = { agent: 'codex', cwd: path }
+        assert.equal((await api('deskPreview', turn)).context, '')
+        assert.ok((await api('deskPreview', { ...turn, memory: true })).context.includes(text))
+      })
+      assert(!readFileSync(db).includes(Buffer.from(text)))
+    }
+    console.log(
+      'PASS original 0.3.3 archive → encrypted upgrade → restart, preferences, pins and opt-in recall',
+    )
+  }
 } finally {
   await browser?.close()
   const target = realpathSync(root)

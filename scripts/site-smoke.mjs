@@ -7,20 +7,38 @@ import { extname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { unzipSync } from 'fflate'
+import { catalog } from '../backend/catalog.mjs'
+import { supportsDirectReply } from '../backend/runner.mjs'
 
 const v = JSON.parse(readFileSync('package.json', 'utf8')).version
 const site = resolve('release', 'v' + v, 'site')
 const url = pathToFileURL(resolve(site, 'index.html')).href
 const archive = 'CoAgent-' + v + '-win-x64.zip'
+const sums = readFileSync('release/v' + v + '/SHA256SUMS.txt', 'utf8')
+const mac =
+  sums.trimEnd().split('\n').length === 3
+    ? ['CoAgent-' + v + '-macos-arm64.zip', 'CoAgent-' + v + '-macos-x64.zip']
+    : []
+const archives = [archive, ...mac]
 const contents = unzipSync(readFileSync('release/CoAgent-site-' + v + '.zip'))
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 for (const [name, bytes] of Object.entries(contents)) {
   assert(!name.startsWith('/') && !name.includes('..') && !name.includes('\\'))
   assert.equal(digest(bytes), digest(readFileSync(resolve(site, name))))
 }
-const sha = digest(readFileSync('release/' + archive))
-assert.equal(digest(contents['downloads/' + archive]), sha)
-assert.equal(Buffer.from(contents['downloads/SHA256SUMS.txt']).toString(), sha + '  ' + archive + '\n')
+const expected = archives.map((name) => {
+  const sha = digest(readFileSync('release/' + name))
+  assert.equal(digest(contents['downloads/' + name]), sha)
+  return sha + '  ' + name + '\n'
+})
+assert.equal(sums, expected.join(''))
+assert.equal(Buffer.from(contents['downloads/SHA256SUMS.txt']).toString(), sums)
+assert.deepEqual(
+  Object.keys(contents)
+    .filter((key) => key.startsWith('downloads/'))
+    .sort(),
+  [...archives, 'SHA256SUMS.txt'].map((name) => 'downloads/' + name).sort(),
+)
 assert(!readFileSync(resolve(site, 'index.html'), 'utf8').includes('{{'))
 const executablePath = [
   process.env.CHROME_PATH,
@@ -29,7 +47,7 @@ const executablePath = [
   '/usr/bin/google-chrome',
   '/usr/bin/chromium',
 ].find((p) => p && existsSync(p))
-const browser = await chromium.launch({ executablePath })
+const browser = await chromium.launch({ executablePath, args: ['--enable-unsafe-swiftshader'] })
 const errors = []
 mkdirSync('.local', { recursive: true })
 try {
@@ -43,6 +61,7 @@ try {
   })
   await page.goto(url)
   const find = (s) => page.locator(s)
+  assert(await find('.glints').isHidden(), 'Reduced motion should keep the still poster')
   const checkBrand = async () => {
     assert.equal(await page.title(), 'CoAgent · 跨 Agent 协作平台')
     assert.equal(await find('meta[property="og:title"]').getAttribute('content'), await page.title())
@@ -82,13 +101,25 @@ try {
     ),
     true,
   )
-  assert.equal(await find('.download').count(), 2)
-  for (const a of await find('[download]').all()) {
-    assert.equal(
-      await a.getAttribute('href'),
-      'downloads/' + ((await a.getAttribute('class')) === 'download' ? archive : 'SHA256SUMS.txt'),
-    )
+  const links = (selector) => find(selector).evaluateAll((items) => items.map((a) => a.getAttribute('href')))
+  assert.deepEqual(await links('a.download[download]'), ['downloads/' + archive, 'downloads/' + archive])
+  const macSelector = '.macDownloads a.macDownload[download]'
+  assert.deepEqual(
+    await links(macSelector),
+    mac.map((name) => 'downloads/' + name),
+  )
+  assert.equal(
+    await find('a[href="#download"]').filter({ hasText: 'macOS 预览' }).count(),
+    mac.length ? 1 : 0,
+  )
+  if (mac.length) {
+    assert.match(await find(macSelector).first().innerText(), /Apple/)
+    assert.match(await find(macSelector).last().innerText(), /Intel/)
   }
+  assert.deepEqual(
+    (await links('[download]')).sort(),
+    [archive, ...archives, 'SHA256SUMS.txt'].map((name) => 'downloads/' + name).sort(),
+  )
   await header(1440)
   await find('.theme').click()
   await page.reload()
@@ -117,16 +148,24 @@ try {
     assert.equal(await find('.question strong').innerText(), '@' + name)
   }
   const visible = () => find('.agentGrid li:visible').count()
+  const presets = ['codex', 'claude', 'antigravity', 'dsh', 'cursor', 'opencode', ...catalog.map((c) => c.id)]
+  const direct = presets.filter(supportsDirectReply)
   assert.equal(await visible(), 6)
   await find('#expand').click()
-  assert.equal(await visible(), 22)
+  assert.equal(await visible(), presets.length)
   for (const [kind, count] of [
-    ['direct', 9],
+    ['direct', direct.length],
     ['history', 6],
     ['all', 6],
   ]) {
     await find('[data-kind="' + kind + '"]').click()
     assert.equal(await visible(), count)
+    if (kind === 'direct') {
+      const ids = await find('.agentGrid li:visible').evaluateAll((items) =>
+        items.map((li) => li.dataset.keys.split(' ')[0]),
+      )
+      assert.deepEqual(ids.sort(), direct.sort())
+    }
   }
   for (const [q, name] of [
     ['@cc', 'Claude Code'],
@@ -169,6 +208,40 @@ try {
   await find('nav [href="#agents"]').click()
   assert(!(await find('nav').isVisible()))
   assert.equal(new URL(page.url()).hash, '#agents')
+  // Hold the CSS backdrop still so a frame change must come from the loop itself.
+  for (const software of [false, true]) {
+    const scene = await browser.newPage({
+      viewport: { width: 1024, height: 800 },
+      reducedMotion: 'no-preference',
+    })
+    scene.setDefaultTimeout(10000)
+    scene.on('pageerror', (e) => errors.push(e.message))
+    if (software)
+      await scene.addInitScript(() => {
+        const get = HTMLCanvasElement.prototype.getContext
+        HTMLCanvasElement.prototype.getContext = function (type, ...options) {
+          return type === 'webgl2' ? null : get.call(this, type, ...options)
+        }
+      })
+    await scene.goto(url)
+    await scene.addStyleTag({
+      content: '* { animation:none !important; transition:none !important } html { scroll-behavior:auto }',
+    })
+    const glass = scene.locator('.glints')
+    await glass.waitFor({ state: 'visible' })
+    await scene.locator('.ribbon img').evaluate((el) => el.decode())
+    const first = await glass.screenshot()
+    await scene.waitForTimeout(470)
+    assert(!first.equals(await glass.screenshot()), 'Glass reflections must move on a stationary poster')
+    await scene.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    await glass.waitFor({ state: 'hidden' })
+    await scene.evaluate(() => window.scrollTo(0, 0))
+    await glass.waitFor({ state: 'visible' })
+    await scene.emulateMedia({ reducedMotion: 'reduce' })
+    await glass.waitFor({ state: 'hidden' })
+    assert(await scene.locator('.ribbon img').isVisible())
+    await scene.close()
+  }
   // Serve the archive itself under a subdirectory and click the real downloads.
   const prefix = '/products/coagent/'
   const types = {
@@ -201,10 +274,9 @@ try {
     for (const link of await visitor.locator('a[download]').all()) {
       const [download] = await Promise.all([visitor.waitForEvent('download'), link.click()])
       assert.equal(await download.failure(), null)
-      assert.equal(
-        digest(readFileSync(await download.path())),
-        digest(contents[await link.getAttribute('href')]),
-      )
+      const href = await link.getAttribute('href')
+      assert.equal(download.suggestedFilename(), href.split('/').at(-1))
+      assert.equal(digest(readFileSync(await download.path())), digest(contents[href]))
       await download.delete()
     }
     await visitor.close()
@@ -214,7 +286,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Verified static bundle, nested deployment downloads, SHA-256, offline assets, 5 widths, themes, zoom, navigation, demo, catalog and FAQ.',
+    'Verified static bundle, nested deployment downloads, SHA-256, offline assets, animated loop, 2D fallback, motion preferences, 5 widths, themes, zoom, navigation, demo, catalog and FAQ.',
   )
 } finally {
   await browser.close()

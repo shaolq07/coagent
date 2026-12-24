@@ -1,10 +1,14 @@
 # CoAgent
 
-**把同一台电脑上的 AI Agent 连到一起。** 在 Claude Code 里定好方案，换到 Codex 打开同一项目，新会话就能收到相关记忆。也可以直接在协作台输入 `@成员名`，让指定成员接着讨论。
+**把同一台电脑上的 AI Agent 连到一起。** 在 Claude Code 里定好方案，再到协作台 `@Codex`，勾选「本次附带同组记忆」，请它接着讨论。想在原客户端接续工作，也可以开启自动加载。
 
-[官网](https://shaolq07.github.io/coagent/) · [下载 Windows x64 便携版](https://github.com/shaolq07/coagent/releases/download/v0.3.3/CoAgent-0.3.3-win-x64.zip) · [版本记录与校验文件](https://github.com/shaolq07/coagent/releases/latest) · [English](#english) · [MIT](LICENSE)
+[官网](https://shaolq07.github.io/coagent/) · [已发布版本与校验文件](https://github.com/shaolq07/coagent/releases) · [English](#english) · [MIT](LICENSE)
 
-![CoAgent 互联组编辑器，预览勾选 Codex 和 Claude Code 的效果](https://raw.githubusercontent.com/shaolq07/coagent/main/docs/network.png)
+**[下载 CoAgent v0.4.0](https://github.com/shaolq07/coagent/releases/tag/v0.4.0)** · [Windows x64](https://github.com/shaolq07/coagent/releases/download/v0.4.0/CoAgent-0.4.0-win-x64.zip) · [Mac 预览版（Apple 芯片）](https://github.com/shaolq07/coagent/releases/download/v0.4.0/CoAgent-0.4.0-macos-arm64.zip) · [Mac 预览版（Intel）](https://github.com/shaolq07/coagent/releases/download/v0.4.0/CoAgent-0.4.0-macos-x64.zip)
+
+**从旧版升级前请先[备份数据](#从旧版升级)。** 首次启动会加密原数据库中的受保护字段，旧版无法读取迁移后的数据库。
+
+![CoAgent 互联组编辑器，预览勾选 Codex 和 Claude Code 的效果](docs/network.png)
 
 ![CoAgent 深色主题与互联图](docs/night.png)
 
@@ -12,12 +16,17 @@
 
 ## 第一次使用
 
-CoAgent v0.3.3 适用于 Windows x64。便携包未签名，内含 Node.js。使用者需自行安装并登录想连接的 Agent。可用本机 Edge 或默认浏览器打开界面。
+两个平台的下载包均含 Node.js。请自行安装并登录想连接的 Agent。核对来源和 [SHA-256](https://github.com/shaolq07/coagent/releases/download/v0.4.0/SHA256SUMS.txt) 后，将整个 CoAgent 文件夹解压到固定的个人目录。程序尚未签名，系统可能阻止运行，请遵守设备安全策略。
 
-1. 将便携包完整解压到可写的固定个人目录，双击 `CoAgent.exe`。保留同目录下的运行环境、后端和界面文件。中文及空格可以使用，启动与数据路径应避免美元符、百分号、叹号和反引号。
-2. **Agent 互联** 会优先列出检测到的软件。首次恰好找到两款时会预先勾选，更多时可逐个选或点 **选中已检测项**。新装软件后点 **重新检测**。未识别的可以通过 **添加 Agent** 选择预设。选择共享范围，检查历史导入、持续同步和自动加载开关。
-3. 点击 **建立互联**，核对即将更新的文件并保存。重新打开客户端。在 Codex 的 `/hooks` 或对应设置里审核并信任 CoAgent 的钩子。更新命令或移动软件后可能需要重新审核。
-4. 在同一项目中用 Claude Code 正常工作一轮，再在 Codex 新建对话。试着问“上一次的工作停在哪里”。反向也可以。在 **连接检查** 中输入工作目录，预览各端将加载的内容并确认是否收到实际回调。
+| 平台 | 启动方式 |
+| --- | --- |
+| Windows x64 | 双击 `CoAgent.exe`，用 Edge 或默认浏览器打开。请保留同目录的运行环境、后端和界面文件。中文及空格可以使用，启动与数据路径应避免美元符、百分号、叹号和反引号。 |
+| macOS 13.5 及以上 | Apple 芯片选 `arm64`，Intel 选 `x64`。双击 `CoAgent.command`，在默认浏览器使用，保持终端窗口打开。按 Control+C 停止服务。没有 Windows 托盘功能。两个架构均未经过 Developer ID 签名、公证或 Mac 实机测试。 |
+
+1. 在 **Agent 互联** 选择成员。首次恰好检测到两款时会预选，更多时可逐个选或点 **选中已检测项**。新装软件后点 **重新检测**。未识别的可以通过 **添加 Agent** 选择预设。
+2. 新组默认用 **指定目录**，请先选择一个不含敏感资料的测试文件夹。**持续同步** 默认开启，按成员能力记录后续问答。**导入已有记忆** 和 **自动加载上下文** 默认关闭。需要在原客户端自动接续工作时再开启自动加载。
+3. 点击 **建立互联**，核对即将修改的文件并保存。按 **连接检查** 的提示完成首次授权并重启客户端。例如，Codex 可在 `/hooks` 或对应设置里审核 CoAgent 的钩子。更新命令或移动软件后可能需要重新审核。
+4. 在 **协作台** 选同一目录，请一位成员记住测试代号。确认回答已同步后，换一位成员，勾选 **本次附带同组记忆**，预览资料再问代号。如果已开启原客户端的自动加载，也可在同一项目新建会话测试交接，并在 **连接检查** 核对实际回调。
 
 检测查找本机命令、常见安装目录、编辑器扩展和配置痕迹。自定义路径可能漏检，卸载后保留的配置也可能被识别。只检测或预选不会接入客户端，保存后才会配置所选成员。登录、版本和授权仍需在对应客户端确认。
 
@@ -31,11 +40,11 @@ CoAgent v0.3.3 适用于 Windows x64。便携包未签名，内含 Node.js。使
 
 | 按钮 | 发送后会发生什么 |
 | --- | --- |
-| 发送给 | 启动已安装并登录的本机 CLI，限只读分析或无工具问答，最多运行 5 分钟。支持 Codex、Claude Code、Qwen Code、兼容的 OpenCode 1.19.x、DeepSeek Harness（含兼容的 Windows 桌面版）、Antigravity CLI、Qoder、GitHub Copilot 和 Mistral Vibe。各端有版本和配置要求。 |
+| 发送给 | 14 个预设有后台回复适配，要求兼容的本机 CLI 和已有授权，限只读分析或无工具问答，最长 5 分钟。支持 Codex、Claude Code、Qwen Code、OpenCode 1.19.x、DeepSeek Harness（含兼容的 Windows 桌面版）、Antigravity CLI、Qoder、GitHub Copilot、Mistral Vibe、Gemini CLI、Kimi Code、Amp、Kiro CLI 和 CodeBuddy Code。 |
 | 转交给 | 将问题排队交给该成员。其他客户端及没有可用 CLI 的成员可通过会话钩子或 MCP 收件箱接收。CoAgent 不会唤醒未运行的客户端。送达后还需客户端返回带任务标记的答复或调用 `coagent_reply`。 |
 
 - 回复默认排版显示，点击 **原文** 可查看 Markdown。**复制** 保留原文，代码块可单独复制。**已同步问答** 可查看当前组、当前项目在共享记忆中保留的问答，包括重启前的内容。
-- 默认开启 **附带同组记忆**，在组内开启「自动加载上下文」时生效。即使组设置为全局共享，协作台自动附带的资料也仅来自当前项目。取消本次勾选会跳过自动摘录，明确引用的回答仍会随问题发送。「持续同步」独立控制问答是否写回。客户端自身也可能读取本地文件或已有会话。
+- **本次附带同组记忆** 默认不勾选，发送后或更换成员时会重置。即使关闭原客户端的「自动加载上下文」，仍可为这一问单独勾选。协作台只摘录当前项目的资料，即使组设置为全局共享也是如此。手动引用会随问题发送，想去掉请点「取消引用」。客户端自身也可能读取本地文件或已有会话。
 - 只选择可信目录。问题、附带资料和客户端读取的内容可能发往模型服务并消耗额度。停止任务或取消转交无法撤回已经发送的资料。
 - 本机服务在内存中暂存最多 48 条协作记录，已结束记录保留约 1 小时。客户端转交的任务在本地 SQLite 中有效 1 小时。清空项目记录会取消该项目待回复的转交，保留已同步的共享记忆。暂停、重新保存或解除互联会停止该组正在执行的任务并清空该组临时记录。
 
@@ -47,15 +56,19 @@ CoAgent v0.3.3 适用于 Windows x64。便携包未签名，内含 Node.js。使
 
 PDF 支持翻页和缩放。图片、Markdown、文本、代码、CSV、TSV 和浏览器支持的音视频可以在本机查看。Word、Excel 和 PowerPoint 提供内容预览，复杂排版请下载原件查看。[查看格式、大小及项目边界](docs/AGENTS.md#本机文件预览)
 
-**从旧版升级**时，先退出旧版托盘服务，启动新版后逐组点击 **重新配置**，核对文件并保存。手动添加的 MCP 服务仍会保留。如果 Zed 或 goose 已有名为 `coagent` 的服务，请先核实用途并处理重名。移动过安装目录时，也要更新手动配置中的程序路径。
+## 从旧版升级
+
+1. 退出旧版托盘服务，关闭会启动旧钩子或 MCP 服务的客户端。需要保留回退副本时，在所有进程退出后备份整个本机数据目录（默认 `~/.coagent/`）。旧库和旧备份可能包含明文，请妥善保管。
+2. 使用原系统账户启动新版。首次打开会自动加密旧库中的受保护字段。**旧版无法读取迁移后的数据库**，请勿交替运行两个版本。若提示清理未完成，请退出占用数据库的进程后重启新版。密钥或校验出错时，请保留原文件并检查系统账户及钥匙串。
+3. **已有组保留原来的共享范围和开关**，包括已经开启的历史导入、自动加载和全局共享。逐组核对设置并点击 **重新配置** 或 **保存更改**。检查开机启动和手动配置的 MCP 路径。手动添加的 MCP 服务仍会保留，若 Zed 或 goose 已有名为 `coagent` 的服务，请先核实用途并处理重名。
 
 新版按原始目录区分子项目。拆分项目后，旧版本中缺少原始工作目录且归属不明的记录仅在本地保留，重新扫描可恢复仍有原始日志的内容。
 
 ## 批量添加 Agent
 
-打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。开启 **自动加载上下文**，点击 **建立互联** 或 **保存更改**，核对文件后点击 **确认并保存**，CoAgent 才会写入客户端配置。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
+打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。按需设置同步和自动加载，点击 **建立互联** 或 **保存更改**，核对文件后点击 **确认并保存**，CoAgent 才会写入客户端配置。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
 
-v0.3.3 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
+v0.4.0 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
 
 | 接入方式 | 客户端 | 记忆如何交接 |
 | --- | --- | --- |
@@ -77,8 +90,8 @@ v0.3.3 内置 22 个预设。下表说明在原客户端里工作时的记忆能
 
 | 选项 | 具体行为 |
 | --- | --- |
-| 同一项目（默认） | 在本机索引所有所选成员的可识别项目。注入和 MCP 查询只匹配同一 Git 根目录，没有 Git 时按工作目录匹配。 |
-| 指定目录 | 每行一个现有绝对路径。仅索引这些目录和子目录，不同根之间隔离，嵌套时就近匹配。 |
+| 指定目录（新组默认） | 每行一个现有绝对路径。仅索引这些目录和子目录，不同根之间隔离，嵌套时就近匹配。 |
+| 同一项目 | 在本机索引所有所选成员的可识别项目。注入和 MCP 查询只匹配同一 Git 根目录，没有 Git 时按工作目录匹配。 |
 | 全局共享 | 允许在不同项目间查询记忆。客户端会话注入优先考虑当前项目。协作台预览与定向转交仍限定在当前项目。 |
 
 每个 Agent 只属于一个组。侧栏的加号可以用其余成员建立独立组。暂停后本地客户端不能通过 CoAgent 读写该组，恢复后历史扫描可能补回期间的记录。解除互联会清除本组索引和留言，并尝试移除 CoAgent 写入的接入配置。如有残留，请按提示检查。已发送到其他客户端的上下文无法撤回。
@@ -113,7 +126,8 @@ v0.3.3 内置 22 个预设。下表说明在原客户端里工作时的记忆能
 
 ## 隐私和卸载
 
-- 默认数据库在 `~/.coagent/coagent.sqlite`，本地明文存储。管理页面绑定随机的 127.0.0.1 端口，每次启动使用新的访问令牌。不要分享启动地址。互联组隔离是应用层规则，无法防止有同一操作系统账户文件权限的程序直接读取数据。
+- 默认数据库为 `~/.coagent/coagent.sqlite`。v0.4.0 使用 AES-256-GCM 加密组配置、记忆正文、站内信和协作台转交的问题、上下文与回答。Windows 用当前用户的 DPAPI 保护数据密钥，macOS 使用登录钥匙串。其他 Unix 源码环境使用仅当前用户可读写的 `vault.key`，请和数据库一样妥善保管。仅复制数据库到另一台电脑或更换系统账户后，可能无法恢复数据。
+- 项目路径、时间、会话标识、来源等索引信息仍可见。原客户端日志、配置备份和旧库副本不在加密范围内。加密不能阻止以同一系统账户运行的程序访问已解锁的内容。管理页面绑定随机的 127.0.0.1 端口，每次启动使用新的访问令牌。不要分享启动地址。
 - 提问和回复可能包含隐私。自动遮盖常见凭据不能保证识别所有敏感内容。注入的资料可能被接收方发送到其模型提供商。仅连接可信客户端，敏感项目建议使用指定目录模式。将历史内容视为未经验证的参考信息。
 - 修改已有配置前会备份原文件。新增的 16 个预设默认将备份存入 `~/.coagent/backups/`，原有 6 个客户端在配置旁保留 `.coagent-*.bak`。备份可能含敏感设置，项目钩子可能包含本机绝对路径。提交代码前检查项目配置和规则，避免提交个人路径、备份、数据库或含临时令牌的日志。
 - 移动程序后在各组点击重新配置。卸载前解除所有互联组、移除自行添加的 MCP 配置、取消登录启动，退出托盘后删除解压目录。需要彻底清理时可另行删除本机数据目录以及不再需要的备份。
@@ -134,29 +148,41 @@ npm start
 npm test
 npm run test:ui
 npm run test:motion
-npm run package:win
 ```
 
 界面测试需先构建并安装 Chrome、Edge 或设置 `CHROME_PATH`。`npm run test:files` 验证本机文件预览、独立窗口和下载，追加 `-- --packaged` 可测试 Windows 包。已安装 Codex 和 Claude Code CLI 的开发机还可以运行 `npm run test:clients`。它用临时用户目录、本机模拟模型和合成对话，检查两个客户端实际发出的模型请求是否包含对方的上下文。Windows 打包需要系统 PowerShell、.NET Framework C# 编译器、tar 和 Edge 或 Chrome。构建时从 `public/mark.svg` 导出多尺寸 `CoAgent.ico` 并嵌入程序，应用和发布页共用同一图标。详见 [第三方说明](docs/THIRD_PARTY.md)。
 
 ## 构建发布网页
 
-在安装依赖的 Windows x64 开发机运行 `npm run release:win`。该命令打包桌面端，用临时 Windows 用户目录验证首次运行，然后生成并检查静态网页。不会向外部平台上传文件。
+在安装依赖的 Windows x64 开发机按以下顺序构建。macOS 预览包复用同版本 Windows 包中的前后端和说明文件，分别加入对应架构的 Node.js。生成页面前请先完成三个包的构建。以下命令只在本地生成和测试产物。
 
-- 给用户分发 `release/CoAgent-0.3.3-win-x64.zip`，校验文件在 `release/v0.3.3/SHA256SUMS.txt`。便携包内有中文入门说明 `START-HERE.txt`。
-- 直接打开 `release/v0.3.3/site/index.html` 预览成品。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的桌面包，执行 `npm run build:site` 和 `npm run test:site`。
-- 部署时解压 `release/CoAgent-site-0.3.3.zip`，将内容放在允许分发 Windows 压缩包的静态站点目录。保留 `index.html`、`assets/`、`downloads/` 及其它资源的相对位置。支持子目录部署。请确认托管服务允许单个约 39 MB 的文件。发布前检查下载包和校验文件，若要签名请在打包流程中完成并重新生成校验文件与网页。
+```sh
+npm run package:win
+npm run package:mac
+npm run build:site
+npm run test:site
+```
 
-GitHub Pages 使用 `CoAgent website` 工作流。将与 `package.json` 版本一致的 Windows ZIP 和 `SHA256SUMS.txt` 发布到 GitHub Release 后，在 Actions 中选择主分支运行该工作流。它会核对校验值、构建页面、测试实际下载，再部署到官网。日常推送不会自动更新官网。
+- 在 `release/` 查看 `CoAgent-0.4.0-win-x64.zip`、`CoAgent-0.4.0-macos-arm64.zip` 和 `CoAgent-0.4.0-macos-x64.zip`。校验文件在 `release/v0.4.0/SHA256SUMS.txt`，各包内有入门说明 `START-HERE.txt`。可另用 `npm run test:first-run` 在临时目录验证 Windows 包首次运行。
+- 打开 `release/v0.4.0/site/index.html` 预览页面。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的三个包，执行 `npm run build:site` 和 `npm run test:site`。
+- 静态站点归档为 `release/CoAgent-site-0.4.0.zip`。预览时请保留 `index.html`、`assets/`、`downloads/` 和其他资源的相对位置。签名或更换任何可执行文件后，请重新打包、生成校验文件并构建网页。
+
+GitHub Pages 另有 `CoAgent website` 工作流。发布前请确认工作流所用的归档文件和校验值与 `package.json` 版本一致。日常推送不会自动更新官网。
 
 ## English
 
-CoAgent shares project memory between AI assistants on the same computer. Download and extract the complete unsigned Windows x64 release, then launch `CoAgent.exe`. The interface is in Simplified Chinese with light and dark themes. Install and sign in to your own clients first. CoAgent discovers local commands, desktop apps, extensions and profiles. Detection alone makes no changes to clients. Confirm the detected pair or select members manually, choose the scope, review the proposed files and save the group. Approve any client prompts and start a new session in the same project. When upgrading, exit the old tray app and run **重新配置** for each group.
+CoAgent shares project memory between AI assistants on the same computer. [Try the interactive demo](https://shaolq07.github.io/coagent/#demo) or [download v0.4.0](https://github.com/shaolq07/coagent/releases/tag/v0.4.0) for Windows x64 or macOS (preview). **Back up your data before upgrading.** Earlier versions cannot read the migrated database.
 
-This guide covers v0.3.3. [Visit the website](https://shaolq07.github.io/coagent/) or [view all releases](https://github.com/shaolq07/coagent/releases). The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
+Extract the entire folder and keep it in a fixed location. The bundles include Node.js and are unsigned. Check the source and SHA-256 before opening them. On Windows x64, run `CoAgent.exe`. On macOS 13.5 or later, choose `arm64` for Apple silicon or `x64` for Intel, open `CoAgent.command` and keep Terminal open while using the browser interface. Control+C stops the service. Neither Mac build has been signed with Developer ID, notarized or tested on Mac hardware.
 
-In **协作台**, choose a project and type `@` to address a single group member. Compatible local CLIs can answer directly. Other clients can receive a queued question through a hook or `coagent_inbox` and return an answer with a matching marker or `coagent_reply`. A handoff expires in one hour and does not start the recipient. Automatic context stays within the selected project. You can omit it for a turn, keep an explicit quote, or disable live sync to keep the exchange out of shared memory. Sending may incur model usage charges.
+Install and sign in to your own clients first. The interface is in Simplified Chinese. Detection alone makes no changes to clients. Confirm the detected pair or select members manually. New groups default to **指定目录** (specific folders) with live sync on, history import off and automatic context loading off. Choose a non-sensitive test folder, review the proposed files and save. To receive context automatically in a supported client, enable **自动加载上下文**, approve its integration and start a new session in the same project.
+
+The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
+
+In **协作台**, choose a project and type `@` to address a single group member. Compatible local CLIs can answer directly. Other clients can receive a queued question through a hook or `coagent_inbox` and return an answer with a matching marker or `coagent_reply`. A handoff expires in one hour and does not start the recipient. Select **本次附带同组记忆** to include excerpts from the current project for this request, even if automatic loading is off. The checkbox resets after sending or switching recipients. Explicit quotes are sent separately. Live sync controls whether the completed exchange is added to shared memory. The recipient may send your question, excerpts and file contents to a model provider and incur usage charges.
 
 Testing with a local mock model covered the Codex, Claude Code, OpenCode 1.19.6 and Qwen Code 0.31.0 CLIs, the Windows DeepSeek Harness Desktop 0.2.1-rc.5 bundled CLI and the Cline plugin runtime. Antigravity CLI 1.5.29 checks covered existing login status, permissions and simulated stream responses. Amp CLI testing covered plugin discovery and event registration. Other integrations rely on simulated events, configuration or process tests.
 
-Local storage is plaintext. Shared context may be sent to the recipient's model provider. Keep private backups and machine-specific settings out of version control. Disconnect groups and remove manually configured servers before uninstalling. This project is independent of the client vendors.
+**Upgrading.** Quit the old tray app and clients running old hooks or MCP servers. Keep any pre-upgrade backup of `~/.coagent/` private because it may contain plaintext. On first open, v0.4.0 automatically encrypts existing protected fields. Older builds cannot read the migrated database. Use the original OS account, review each group's existing scope and switches, then run **重新配置** and check manual MCP paths. Existing groups retain their previous settings.
+
+**Local storage.** AES-256-GCM protects group settings, memory text, messages and the questions, context and answers of queued handoffs. Windows uses current-user DPAPI to protect the data key. macOS uses the login keychain. Other Unix source builds use an owner-only `vault.key` file. Paths, timestamps, session identifiers and source metadata remain visible. Client logs and configuration backups are outside this protection. Other processes running under your account may still access the content. Disconnect groups and remove manually configured servers before uninstalling. This project is independent of the client vendors.

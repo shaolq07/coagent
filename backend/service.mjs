@@ -92,7 +92,8 @@ export class Service {
     return {
       groups,
       clients,
-      picker: process.platform === 'win32',
+      picker: ['win32', 'darwin'].includes(process.platform),
+      encryption: s.encryption,
       running: this.desk.active?.job.agent || null,
       dark: s.one("SELECT value FROM preferences WHERE key='dark'")?.value === 1,
       motion: s.one("SELECT value FROM preferences WHERE key='motion'")?.value !== 0,

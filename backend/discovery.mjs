@@ -20,6 +20,22 @@ const programs = {
   goose: ['goose/goose.exe'],
 }
 
+// A .app directory with package metadata is desktop evidence only. It
+// does not establish that the agent has a CLI or is signed in.
+const macApps = {
+  codex: ['Codex'],
+  antigravity: ['Antigravity', 'Antigravity IDE'],
+  dsh: ['DeepSeek Harness'],
+  cursor: ['Cursor'],
+  opencode: ['OpenCode'],
+  kiro: ['Kiro'],
+  trae: ['Trae', 'Trae CN'],
+  codebuddy: ['CodeBuddy'],
+  devin: ['Windsurf', 'Devin'],
+  zed: ['Zed'],
+  goose: ['Goose'],
+}
+
 const profiles = {
   claude: ['.claude.json', '.claude/settings.json'],
   dsh: ['.dsh/profiles'],
@@ -110,11 +126,16 @@ function extensions(home, env, roaming, programDirs) {
   return found
 }
 
-export function discoverClients(home, clients) {
+export function discoverClients(home, clients, platform = process.platform) {
   // A supplied alternate profile (tests and portable setups) must not inherit
   // launchers or extension installations belonging to the host account.
   const env = home === homedir() ? process.env : {}
-  const roaming = local(env.APPDATA) ? env.APPDATA : join(home, 'AppData/Roaming')
+  const mac = platform === 'darwin'
+  const macRoots = mac ? [join(home, 'Applications')] : []
+  if (mac && home === homedir()) macRoots.push('/Applications')
+  const roaming = local(env.APPDATA)
+    ? env.APPDATA
+    : join(home, mac ? 'Library/Application Support' : 'AppData/Roaming')
   const app = local(env.LOCALAPPDATA) ? env.LOCALAPPDATA : join(home, 'AppData/Local')
   const resolve = (path) =>
     path.startsWith('AppData/Roaming/')
@@ -135,7 +156,7 @@ export function discoverClients(home, clients) {
   const bins = [...paths].filter(folder)
   const plugins = extensions(home, env, roaming, programDirs)
   const suffixes =
-    process.platform === 'win32' ? ['.exe', '.cmd', '.ps1', '.bat', ''] : ['', '.exe', '.cmd', '.ps1', '.bat']
+    platform === 'win32' ? ['.exe', '.cmd', '.ps1', '.bat', ''] : ['', '.exe', '.cmd', '.ps1', '.bat']
   function evidence(c) {
     const { id } = c
     // A bare dsh binary can be an unrelated distributed shell. Look for
@@ -150,6 +171,11 @@ export function discoverClients(home, clients) {
     )
       return 'cli'
     if (programs[id]?.some((path) => programDirs.some((dir) => file(join(dir, path))))) return 'desktop'
+    if (
+      mac &&
+      macApps[id]?.some((name) => macRoots.some((dir) => file(join(dir, name + '.app/Contents/Info.plist'))))
+    )
+      return 'desktop'
     if (plugins.has(id)) return 'extension'
     const markers = [...(c.dirs || []), ...(profiles[id] || [])].map(resolve)
     if (overrides[id] && local(env[overrides[id]])) markers.push(env[overrides[id]])

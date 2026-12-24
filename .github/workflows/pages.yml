@@ -24,7 +24,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --ignore-scripts
-      - name: Get the published Windows download and verify its checksum
+      - name: Get the published downloads and verify their checksums
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -36,12 +36,20 @@ jobs:
           zip="CoAgent-$version-win-x64.zip"
           gh release download "$tag" --pattern "$zip" --pattern SHA256SUMS.txt --dir release
           cd release
-          sha256sum "$zip" | cmp - SHA256SUMS.txt
+          files=("$zip")
+          if [[ "$(wc -l < SHA256SUMS.txt)" == 3 ]]; then
+            apple="CoAgent-$version-macos-arm64.zip"
+            intel="CoAgent-$version-macos-x64.zip"
+            gh release download "$tag" --pattern "$apple" --pattern "$intel"
+            files+=("$apple" "$intel")
+          fi
+          # Compare the entire manifest, including expected filenames and order.
+          sha256sum "${files[@]}" | cmp - SHA256SUMS.txt
           mkdir "$tag"
           mv SHA256SUMS.txt "$tag/"
           unzip -q "$zip" CoAgent/dist/mark.svg CoAgent/licenses/NPM-LICENSES.txt -d "$tag"
           echo "path=release/$tag/site" >> "$GITHUB_OUTPUT"
-      - name: Build and test the site and both download buttons
+      - name: Build and test the site and all download buttons
         run: npm run build:site && npm run test:site
       - uses: actions/upload-pages-artifact@v4
         with:

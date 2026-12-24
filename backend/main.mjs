@@ -66,12 +66,13 @@ if (mode === 'hook') {
     const [command, args] =
       process.platform === 'win32'
         ? ['rundll32.exe', ['url.dll,FileProtocolHandler', app.url]]
-        : [process.platform === 'darwin' ? 'open' : 'xdg-open', [app.url]]
+        : [process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open', [app.url]]
     spawn(command, args, { windowsHide: true, detached: true, stdio: 'ignore' })
       .on('error', () => console.warn('请在浏览器中打开上面的本机地址。'))
       .unref()
   }
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => app.close())
+  if (process.platform === 'darwin' && mode === 'open') process.on('SIGHUP', () => app.close())
 } else {
   console.error('Usage: coagent open | serve | hook AGENT | mcp AGENT')
   process.exitCode = 2

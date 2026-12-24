@@ -221,6 +221,31 @@ nav a,
 .menu:hover {
   background: var(--chrome);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .theme svg,
+  .github svg,
+  .download,
+  .roles button img,
+  .filters button {
+    transition:
+      transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.2s,
+      color 0.2s;
+  }
+  .theme:hover svg {
+    transform: rotate(20deg);
+  }
+  .github:hover svg {
+    transform: translate(2px, -2px);
+  }
+  .roles button:active img,
+  .filters button:active {
+    transform: scale(0.94);
+  }
+  .download:active {
+    transition-duration: 0.09s;
+  }
+}
 .menu {
   display: none;
 }
@@ -318,6 +343,32 @@ h2 {
 .build {
   margin-top: 17px;
 }
+.build a,
+.macDownload {
+  color: var(--accent);
+  text-underline-offset: 4px;
+}
+.build a {
+  margin-left: 10px;
+  white-space: nowrap;
+}
+.build a:hover,
+.macDownload:hover {
+  text-decoration: underline;
+}
+.macDownloads:not(:empty) {
+  display: flex;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+  margin-top: 15px;
+  font-size: 15px;
+}
+.macDownloads:not(:empty)::after {
+  content: 'macOS 13.5+ · 预览版未经实机验证、签名或公证';
+  flex-basis: 100%;
+  color: var(--secondary);
+  font-size: 14px;
+}
 .sculpt {
   position: absolute;
   pointer-events: none;
@@ -327,12 +378,21 @@ h2 {
   transform: translateY(-50%);
   z-index: 0;
 }
-.sculpt img {
+.ribbon {
+  position: relative;
+  animation: lift 14s ease-in-out infinite alternate;
+}
+.ribbon img {
+  display: block;
   width: 100%;
   height: auto;
-  position: relative;
-  animation: lift 11s ease-in-out infinite alternate;
   filter: saturate(1.23);
+}
+.glints {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 [data-theme='dark'] .sculpt img {
   filter: saturate(1.13) brightness(1.12);
@@ -357,10 +417,10 @@ h2 {
 }
 @keyframes lift {
   from {
-    transform: translateY(1.3%) rotate(-1deg);
+    transform: translateY(0.65%) rotate(-0.55deg);
   }
   to {
-    transform: translateY(-1.3%) rotate(1deg);
+    transform: translateY(-0.65%) rotate(0.55deg);
   }
 }
 @keyframes flow {
