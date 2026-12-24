@@ -175,6 +175,25 @@ async function verifyScope(group, root, file) {
   }
 }
 
+// An agent may use Windows 8.3 names even when the desk already stored the
+// long project path. Check the project prefix before looking up any child.
+async function projectTarget(root, dir, requested) {
+  const target = resolve(dir, requested)
+  if (!win || !isAbsolute(requested) || within(root, target)) return target
+  const drive = parse(root).root
+  requireFile(parse(target).root.toLowerCase() === drive.toLowerCase())
+  const names = root.slice(drive.length).split(sep)
+  const parts = target.slice(drive.length).split(sep)
+  requireFile(parts.length > names.length)
+  for (const [i, name] of names.entries()) {
+    const part = parts[i]
+    requireFile(part.toLowerCase() === name.toLowerCase() || /^[^.]{1,6}~\d+(?:\.[^.]{1,3})?$/.test(part))
+  }
+  const prefix = join(drive, ...parts.slice(0, names.length))
+  requireFile(relative(root, await checkedPath(prefix)) === '')
+  return join(root, ...parts.slice(names.length))
+}
+
 async function readFile(store, { gid, cwd, path }) {
   const requested = linkPath(path)
   const selected = localPath(cwd)
@@ -183,13 +202,7 @@ async function readFile(store, { gid, cwd, path }) {
   const dir = await checkedPath(absolute)
   requireFile((await stat(dir)).isDirectory(), '请选择本机上存在的项目目录。')
   const { group, root } = activeRoot(store, gid, dir)
-  // Windows may supply the selected project and an absolute link under the
-  // same 8.3 alias. Rebase only that verified directory onto its long name,
-  // before checking the target against the project and any nested roots.
-  const target =
-    win && isAbsolute(requested) && within(absolute, requested)
-      ? resolve(dir, relative(absolute, requested))
-      : resolve(dir, requested)
+  const target = await projectTarget(root, dir, requested)
   requireFile(within(root, target) && relative(root, target))
   const file = await checkedPath(target)
   await verifyScope(group, root, file)

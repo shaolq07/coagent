@@ -51,10 +51,13 @@ function fixture(t, policy = 'custom') {
 }
 
 test('previews local and encoded paths with Chinese characters, spaces and line markers', async (t) => {
-  const { read, write } = fixture(t)
+  const { read, write, cwd } = fixture(t)
   const raw = '## 项目\r\n\r\n第一步'
   const path = '子目录/进度 1.MD'
   const file = write(path, raw)
+  // The desk stores the canonical cwd, while an agent can return an 8.3 path.
+  const longCwd = realpathSync.native(cwd)
+  assert.equal((await read(file, { cwd: longCwd })).name, basename(file))
   for (const link of [
     file,
     realpathSync.native(file),
