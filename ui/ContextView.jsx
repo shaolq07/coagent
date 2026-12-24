@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { Markdown } from './Markdown'
 
 const roleNames = { user: '提问', assistant: '回答', note: '笔记' }
 function parts(text) {
@@ -13,7 +14,7 @@ function parts(text) {
   if (start !== 0 || lines.length > 4) {
     const ref = JSON.parse(lines.at(-1))
     if (!ref.answer) throw Error()
-    blocks.push({ from: ref.from, role: 'quote', text: ref.question + '\n' + ref.answer })
+    blocks.push({ from: ref.from, role: 'quote', question: ref.question, text: ref.answer })
   }
   return blocks
 }
@@ -43,7 +44,12 @@ export default function ContextView({ text, clients }) {
               {item.time && ' · ' + new Date(item.time).toLocaleString('zh-CN', { hour12: false })}
             </small>
             {item.project && <small className="contextProject">{item.project}</small>}
-            <div>{item.text || item.message}</div>
+            {item.role === 'quote' && <div>{item.question}</div>}
+            {['quote', 'assistant'].includes(item.role) ? (
+              <Markdown text={item.text || item.message} />
+            ) : (
+              <div>{item.text || item.message}</div>
+            )}
           </div>
         ))
       )}

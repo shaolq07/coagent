@@ -1,6 +1,6 @@
 {
   "name": "coagent-local",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -16,6 +16,7 @@
     "package:win": "npm run build && node scripts/package.mjs",
     "test:motion": "node --disable-warning=ExperimentalWarning scripts/motion-smoke.mjs",
     "test:ui": "node --disable-warning=ExperimentalWarning scripts/ui-smoke.mjs",
+    "test:files": "node --disable-warning=ExperimentalWarning scripts/files-smoke.mjs",
     "test:clients": "node --disable-warning=ExperimentalWarning scripts/clients-smoke.mjs"
   },
   "dependencies": {
@@ -24,14 +25,19 @@
     "@modelcontextprotocol/sdk": "^1.32.3",
     "jsonc-parser": "^3.3.1",
     "lucide-react": "^1.96.0",
+    "marked": "^18.4.4",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "saxes": "^6.0.0",
     "smol-toml": "^1.9.1",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
     "playwright-core": "^1.66.1",
     "prettier": "^3.10.3",
     "vite": "^8.4.5"

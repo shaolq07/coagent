@@ -9,6 +9,7 @@ import { historyRoots } from './history.mjs'
 import { openCodeRoots, openCodeConfig } from './opencode.mjs'
 import { cursorConfig } from './cursor.mjs'
 import * as hooks from './connectors.mjs'
+import { findCli } from './runner.mjs'
 
 const native = {
   cursor: {
@@ -39,6 +40,7 @@ export function detect(home, c) {
   }
   if (roots.some(existsSync) || c.dirs?.some((p) => existsSync(join(home, p)))) return true
   if (home !== homedir()) return false
+  if ((id === 'dsh' || id === 'antigravity') && findCli(id)) return true
   const bins = c.bin || [{ antigravity: 'agy' }[id] || id]
   return (process.env.PATH || '')
     .split(delimiter)

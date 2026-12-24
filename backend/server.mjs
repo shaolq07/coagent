@@ -7,6 +7,11 @@ import { Service } from './service.mjs'
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
 const types = {
   '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.wasm': 'application/wasm',
+  '.ttf': 'font/ttf',
+  '.pfb': 'application/octet-stream',
+  '.bcmap': 'application/octet-stream',
   '.css': 'text/css',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
@@ -26,7 +31,8 @@ export async function serve(data, home) {
         'Referrer-Policy': 'no-referrer',
         'Cross-Origin-Resource-Policy': 'same-origin',
         'Content-Security-Policy':
-          "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+          "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; img-src 'self' blob:; media-src 'self' blob:; font-src 'self' blob:" +
+          (type === 'text/javascript' ? "; script-src 'self' 'wasm-unsafe-eval'" : ''),
       })
       res.end(body)
     }
@@ -51,7 +57,13 @@ export async function serve(data, home) {
         send(200, JSON.stringify(result))
       } else {
         const file = path === '/' ? 'index.html' : path.slice(1)
-        if (req.method !== 'GET' || !/^((assets\/)?[\w.-]+\.(js|css|woff2?|svg)|index\.html)$/.test(file))
+        const pdf = /^pdf\/(?:build|cmaps|standard_fonts|wasm)\/[\w.-]+\.(?:mjs|js|ttf|pfb|bcmap|wasm)$/.test(
+          file,
+        )
+        if (
+          req.method !== 'GET' ||
+          (!pdf && !/^((assets\/)?[\w.-]+\.(js|css|woff2?|svg)|index\.html)$/.test(file))
+        )
           return send(404, '{}')
         send(200, await readFile(join(dist, file)), types[extname(file)])
       }

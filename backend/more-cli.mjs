@@ -1,3 +1,5 @@
+import { resolveDshCli, dshArgs } from './dsh-direct.mjs'
+
 // All four CLIs accept a prompt on stdin. Keep user input out of argv, and
 // do not retry a rejected permission flag with the client's default mode.
 // Text modes here print the answer on stdout and diagnostics on stderr.
@@ -9,12 +11,10 @@ function answer(text) {
 
 export const moreCli = {
   // https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md
-  // DSH's "never" rejects escalation. Older Desktop wrappers without the
-  // headless permission options are intentionally not launched as a GUI.
+  // Desktop has its own fixed, non-interactive entry point and permission patch.
   dsh: {
-    bins: ['dsh'],
-    modules: ['node_modules/@deepseek-ai/dsh/lib/bin.js'],
-    args: ['--profile', 'headless', '--permission-mode', 'read-only', '--approval-policy', 'never', '-'],
+    resolve: resolveDshCli,
+    args: dshArgs,
     parse: answer,
   },
   // https://docs.qoder.com/cli/cli-reference

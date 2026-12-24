@@ -16,6 +16,8 @@ import { openCodeHistory } from './opencode.mjs'
 import { cursorBuckets, bindCursor, cursorHistory } from './cursor-history.mjs'
 import { mcpConfig } from './mcp-config.mjs'
 import { Desk } from './desk.mjs'
+import { readProjectFile } from './files.mjs'
+import { previewOffice } from './office.mjs'
 import { pickFolder, closePicker } from './picker.mjs'
 
 export function cli(data, home, agent, mode) {
@@ -286,6 +288,29 @@ export class Service {
         return this.desk.start(p)
       case 'deskList':
         return this.desk.list()
+      case 'deskHistory':
+        return this.desk.history(p)
+      case 'previewFile': {
+        // Derive the directory from the original reply, never a browser-supplied root.
+        const source = Number.isSafeInteger(p.id)
+          ? s.one("SELECT gid,cwd,project FROM memory WHERE id=? AND role='assistant'", p.id)
+          : this.desk.list().jobs.find((j) => j.id === p.id && j.state === 'done')
+        const group = source && s.groups().find((g) => g.id === source.gid && !g.paused)
+        check(
+          group && source.cwd && scope(group, source.cwd) === source.project,
+          '原回答已过期或项目范围已变更。',
+        )
+        return readProjectFile(s, { gid: source.gid, cwd: source.cwd, path: p.path }).then((file) => {
+          if (['docx', 'xlsx', 'pptx'].includes(file.type)) {
+            try {
+              file.office = previewOffice(file.type, Buffer.from(file.data, 'base64'))
+            } catch {
+              file.warning = '文档受保护、内容过大或格式不受支持，可下载后查看。'
+            }
+          }
+          return file
+        })
+      }
       case 'deskStop':
         return this.desk.stop(p.id)
       case 'deskClear':

@@ -80,6 +80,15 @@ test('desk stages references without sending, returns only project context and s
   assert.deepEqual(api('deskList').jobs, [])
   assert.throws(() => prepare({ replyTo: id }), /已失效/)
   assert.equal(service.store.list().total, 4)
+  const history = api('deskHistory', { gid: initial.gid, cwd: initial.cwd })
+  assert.deepEqual(
+    history.items.map((row) => row.agent),
+    ['claude', 'codex'],
+  )
+  assert.doesNotMatch(JSON.stringify(history), /private123/)
+  assert.equal(history.items[1].question, initial.question)
+  assert.throws(() => api('deskHistory', { gid: 'other', cwd: initial.cwd }))
+  assert.throws(() => api('deskHistory', { gid: initial.gid, cwd: initial.cwd, before: -1 }))
 })
 test('desk rechecks current project, preview, group, allowed executable and disabled synchronization', async (t) => {
   const { api, prepare, calls, service, cwd, outside } = fixture(t, { live: false })
@@ -95,6 +104,7 @@ test('desk rechecks current project, preview, group, allowed executable and disa
   await tick()
   assert.equal(service.store.list().total, 1)
   assert.equal(api('deskList').jobs[0].shared, false)
+  assert.equal(api('deskHistory', initial).items.length, 0)
   service.desk.find = () => null
   assert.throws(() => api('deskStart', prepare()), /未找到/)
 })

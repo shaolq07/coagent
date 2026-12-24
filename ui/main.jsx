@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { FlowField, Wires, useReducedMotion, tap } from './Motion'
 import { Aurora } from './Aurora'
 import { Desk, FolderButton } from './Desk'
+import { summary } from './Markdown'
+import { Reply, FileWindow } from './FileView'
 import ContextView from './ContextView'
 import {
   PanelsTopLeft,
@@ -92,7 +94,9 @@ const pages = [
   ['health', '连接检查', PlugZap],
   ['help', '使用指南', BookOpen],
 ]
-const token = new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.keyCoagent
+const previewId = new URLSearchParams(location.hash.slice(1)).get('preview')
+const token =
+  !previewId && (new URLSearchParams(location.hash.slice(1)).get('token') || sessionStorage.keyCoagent)
 if (token) {
   sessionStorage.keyCoagent = token
   history.replaceState(null, '', '/')
@@ -178,6 +182,7 @@ function Dialog({ title, children, close, foot }) {
     <dialog
       ref={ref}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         close()
       }}
@@ -258,6 +263,7 @@ function App() {
     dirtySet(true)
   }
   const select = (g) => {
+    if (g.id) deskSession.current.group = g.id
     setDraft(g)
     dirtySet(false)
     setPage('network')
@@ -341,7 +347,7 @@ function App() {
     })
   const picked = d.clients.filter((c) => draft.members.includes(c.id))
   const autoClients = picked.filter((c) => c.history)
-  const confirmSave = () =>
+  const confirmSave = (enterDesk = false) =>
     run(async () => {
       const request = { ...draft, roots: draft.roots.map((s) => s.trim()).filter(Boolean) }
       const plan = await api('plan', request)
@@ -400,11 +406,16 @@ function App() {
             </p>
           </>
         ),
-        confirm: '确认并保存',
+        confirm: enterDesk ? '保存并进入协作台' : '确认并保存',
         ok: async () => {
           const result = await api('save', request)
           await refresh()
           select(result.group)
+          if (enterDesk && !result.group.paused) {
+            openDesk(result.group)
+            if (result.warnings.length) fail(result.warnings.join(' '))
+            return
+          }
           if (result.warnings.length) fail(result.warnings.join(' '))
           show({
             title: '已保存互联设置',
@@ -435,6 +446,25 @@ function App() {
         },
       })
     })
+  const navigate = (id) => {
+    if (id === 'desk' && dirty) {
+      go('network')
+      if (
+        draft.members.length < 2 ||
+        draft.paused ||
+        !draft.name.trim() ||
+        (draft.scope === 'custom' && !rootText(draft).trim())
+      )
+        return toast('请先完善并保存互联组，协作台会使用已启用的成员。')
+      return confirmSave(true)
+    }
+    if (id === 'desk' && page === 'network' && active) return openDesk(active)
+    if (id === 'network' && !dirty) {
+      const current = data.groups.find((g) => g.id === deskSession.current.group)
+      if (current) return select(current)
+    }
+    go(id)
+  }
   const remove = () =>
     show({
       title: '解除「' + active.name + '」的互联？',
@@ -466,7 +496,7 @@ function App() {
     select,
     remove,
     pause,
-    confirmSave,
+    confirmSave: () => confirmSave(),
     busy,
     motion,
     addClient,
@@ -547,7 +577,7 @@ function App() {
         <FlowField rail running={motion} />
         <nav>
           {pages.slice(0, -1).map(([id, label, I]) => (
-            <button className={page === id ? 'here' : ''} key={id} onClick={() => go(id)}>
+            <button className={page === id ? 'here' : ''} key={id} onClick={() => navigate(id)}>
               <I />
               {label}
               {id === 'desk' && d.running && <span className="navActivity" title="任务运行中" />}
@@ -588,7 +618,7 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.3.1</small>
+            <small>v0.3.2</small>
           </div>
         </div>
       </aside>
@@ -1087,7 +1117,7 @@ function Memory({ d, run, show, refresh, toast, filter, filterSet, query, search
               · {m.role === 'user' ? '用户' : m.role === 'note' ? '笔记' : '助手'} · {sources[m.source]} ·{' '}
               {time(m.at)}
             </small>
-            <p className="clamp">{m.body}</p>
+            <p className="clamp">{m.role === 'assistant' ? summary(m.body) : m.body}</p>
             <button
               className="plain link"
               onClick={() =>
@@ -1096,7 +1126,11 @@ function Memory({ d, run, show, refresh, toast, filter, filterSet, query, search
                   body: (
                     <>
                       <small>{m.project}</small>
-                      <p className="pre">{m.body}</p>
+                      {m.role === 'assistant' ? (
+                        <Reply text={m.body} api={api} id={m.id} />
+                      ) : (
+                        <p className="pre">{m.body}</p>
+                      )}
                     </>
                   ),
                 })
@@ -1341,7 +1375,11 @@ function Help({ d }) {
         ],
         [
           '在协作台提问',
-          '选互联组和项目，输入 @ 选择回复成员。直接回复只运行被点名的本机 CLI。客户端转交会等该成员在同一项目接收，最多一小时。也可用 MCP 的 coagent_inbox 收取，再用 coagent_reply 回传。开启持续同步和自动加载后，组内成员可接续同一项目的问答。清空临时记录不会删除已同步的记忆。',
+          '主页保存的成员都会出现在本组的 @ 名单里。选好项目，输入 @dsh 或 @agy 等名称来指定回复者。直接回复只运行被点名的本机命令。客户端转交需要对方在同一项目接收，最多等待一小时。开启持续同步和自动加载后，组内成员可接续同一项目的问答。',
+        ],
+        [
+          '怎样查看回答中的文件？',
+          '点文件名预览，右上角可以另开窗口或下载。PDF 支持翻页和缩放，Office 文档提供文字或表格预览。文件需要保留在原项目内。清空临时记录以后，可从「已同步问答」查看已保存的回答。',
         ],
         [
           '验证自动交接',
@@ -1372,4 +1410,4 @@ function Help({ d }) {
     </>
   )
 }
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(previewId ? <FileWindow channel={previewId} /> : <App />)

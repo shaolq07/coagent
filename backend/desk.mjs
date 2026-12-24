@@ -58,6 +58,26 @@ export class Desk {
     this.prune()
     return { jobs: this.jobs.map((job) => ({ ...job })) }
   }
+  history({ gid, cwd, before }) {
+    const group = this.store.groups().find((g) => g.id === gid && !g.paused)
+    const project = scope(group, directory(cwd))
+    check(project, '请先选择已启用的互联组和项目')
+    check(before === undefined || (Number.isSafeInteger(before) && before > 0), '无效的问答位置')
+    // Only show the retained, filtered copy. A deleted prompt must stay
+    // deleted, and temporary (live sync off) turns never enter this query.
+    const rows = this.store.all(
+      `SELECT a.id, a.agent, a.at, a.body AS answer, q.body AS question
+       FROM memory a LEFT JOIN memory q
+       ON q.session=a.session AND q.agent=a.agent AND q.gid=a.gid AND q.project=a.project
+          AND q.source='desk' AND q.role='user' AND q.cwd IS NOT NULL
+       WHERE a.gid=? AND a.project=? AND a.source='desk' AND a.role='assistant'
+          AND a.cwd IS NOT NULL AND a.id<? ORDER BY a.id DESC LIMIT 11`,
+      gid,
+      project,
+      before ?? Number.MAX_SAFE_INTEGER,
+    )
+    return { project, items: rows.slice(0, 10), next: rows.length > 10 ? rows[9].id : null }
+  }
   prepare({ agent, cwd, replyTo, memory = true }) {
     check(
       typeof agent === 'string' && this.store.groups().some((g) => g.members.includes(agent)),

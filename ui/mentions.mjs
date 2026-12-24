@@ -2,7 +2,7 @@ const aliases = {
   claude: ['cc', 'claudecode', 'claude code'],
   codex: ['cx'],
   dsh: ['deepseek', 'deepseekharness'],
-  antigravity: ['agy'],
+  antigravity: ['agy', 'google antigravity'],
   copilot: ['github copilot'],
   qwen: ['qwen code', 'qwencode'],
   kimi: ['kimi code'],
@@ -32,8 +32,8 @@ export function mention(text, clients) {
   const m = positions[0]
   const i = m.index + m[0].length
   const after = text.slice(i)
-  const candidates = clients
-    .flatMap((c) => keys(c).map((key) => ({ id: c.id, key })))
+  const choices = clients.flatMap((c) => keys(c).map((key) => ({ id: c.id, key })))
+  const candidates = choices
     .filter(({ key }) => {
       return (
         normalize(after.slice(0, key.length)) === key &&
@@ -42,6 +42,12 @@ export function mention(text, clients) {
     })
     .sort((a, b) => b.key.length - a.key.length)
   const best = candidates[0]
+  // Don't consume a short alias while a multi-word name is still being typed.
+  // A trailing space after the complete name confirms the recipient.
+  const typed = normalize(after)
+  if (best && after.length > best.key.length && choices.some(({ key }) => key.startsWith(typed))) {
+    return { id: undefined, fragment: after, complete: false, body: text.slice(0, i - 1).trimStart() }
+  }
   if (best && candidates[1]?.key === best.key && candidates[1].id !== best.id)
     return { error: '成员名称有歧义，请从名单中选择。' }
   const fragment = best ? after.slice(0, best.key.length) : after.split(/[\s,.:，。：！？、]/u)[0]

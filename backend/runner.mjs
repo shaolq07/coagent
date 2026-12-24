@@ -6,7 +6,9 @@ import { StringDecoder } from 'node:string_decoder'
 import { parse } from 'smol-toml'
 import { extraCli } from './extra-cli.mjs'
 import { moreCli } from './more-cli.mjs'
-const adapters = Object.assign(Object.create(null), extraCli, moreCli)
+import { agyCli } from './agy-direct.mjs'
+import { findDshDesktop, prepareDshDirect, shouldRetryDshAccount } from './dsh-direct.mjs'
+const adapters = Object.assign(Object.create(null), extraCli, moreCli, agyCli)
 
 const win = process.platform === 'win32'
 const limit = 8 * 1024 * 1024
@@ -104,7 +106,7 @@ export function findCli(agent, env = process.env) {
     )
     if (file(entry, constants.R_OK)) return { command: process.execPath, args: [entry] }
   }
-  return null
+  return agent === 'dsh' ? findDshDesktop(env) : null
 }
 
 // Dropping config is deliberate: clearing mcp_servers with -c still merges
@@ -140,13 +142,16 @@ function codexGuard(cwd, env) {
   }
 }
 
-function failure(detail) {
+function failure(detail, agent) {
   if (
-    /not logged in|unauthorized|invalid (?:api key|token)|authentication|please (?:log|sign) in|401\b/i.test(
+    /not logged in|login required|missing_credential|unauthorized|invalid (?:api key|token)|authentication|please (?:log|sign) in|401\b/i.test(
       detail,
     )
-  )
+  ) {
+    if (agent === 'antigravity') return 'Antigravity 无法沿用当前登录，已停止本次任务。'
+    if (agent === 'dsh') return 'DeepSeek Harness 登录不可用，请先完成账号登录或配置模型密钥，再重新发送。'
     return '登录状态不可用，请在对应客户端登录后重试。'
+  }
   if (/rate.limit|usage.limit|quota|429\b/i.test(detail)) return '客户端额度不足或请求过于频繁，请稍后重试。'
   if (/unexpected argument|unknown option|unrecognized option|unknown feature/i.test(detail))
     return '当前命令行版本不支持所需的只读选项，请升级客户端后重试。'
@@ -183,8 +188,11 @@ function killTree(child) {
 
 // command and env are internal dependencies for isolated tests, never API input.
 export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent), env = process.env }) {
-  let stop = () => {}
-  const done = new Promise((resolve, reject) => {
+  const controller = new AbortController()
+  let stop = () => controller.abort()
+  let launch
+  const { promise, resolve, reject } = Promise.withResolvers()
+  async function start() {
     const fail = (message) => reject(new Error(message))
     if (
       !supported(agent) ||
@@ -209,16 +217,24 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
     }
     const adapter = adapters[agent]
     const startup = '无法启动客户端，请检查安装位置和项目目录。'
-    let child
+    let child, input
     try {
-      child = spawn(command.command, [...command.args, ...(adapter?.args || argv[agent])], {
-        cwd,
+      if (agent === 'dsh') launch = prepareDshDirect(command, env, cwd)
+      if (adapter?.workspace) {
+        onProgress?.('正在核对本机登录状态')
+        launch = await adapter.workspace(command, env, controller.signal)
+        if (controller.signal.aborted) return fail('任务已停止。')
+      }
+      if (launch?.error) return fail(launch.error)
+      input = adapter?.encode ? adapter.encode(prompt) : prompt
+      child = spawn(command.command, launch?.args ?? [...command.args, ...(adapter?.args || argv[agent])], {
+        cwd: launch?.cwd ?? cwd,
         shell: false,
         windowsHide: true,
         detached: !win,
         stdio: 'pipe',
         env: adapter
-          ? { ...env, ...adapter.env, COAGENT_DESK_DIRECT: '1' }
+          ? { ...env, ...adapter.env, ...launch?.env, COAGENT_DESK_DIRECT: '1' }
           : agent === 'claude'
             ? {
                 ...env,
@@ -229,7 +245,7 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
             : env,
       })
     } catch {
-      return fail(startup)
+      return fail(controller.signal.aborted ? '任务已停止。' : startup)
     }
     const decoder = new StringDecoder('utf8')
     let line = '',
@@ -301,6 +317,7 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
       if ((bytes += chunk.length) > limit) return cancel('客户端输出超过 8 MiB，已停止任务。请缩小分析范围。')
       if (stderr) {
         if (detail.length < 8192) detail += chunk.toString('utf8').slice(0, 8192)
+        if (adapter?.authRequired?.test(detail)) cancel(failure(detail, agent))
         return
       }
       if (adapter) {
@@ -323,20 +340,35 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
       clearTimeout(timer)
       if (adapter) {
         finished = true
+        // A missing DSH credential is a local preflight failure. Never retry
+        // a turn that reached a provider or already emitted an answer.
+        if (agent === 'dsh' && code === 1 && !line.trim() && shouldRetryDshAccount(command, detail, env)) {
+          const retry = runCli({
+            agent,
+            cwd,
+            prompt,
+            onProgress,
+            command: { ...command, dshAccount: true },
+            env,
+          })
+          stop = retry.stop
+          return resolve(retry.done)
+        }
         if (code === 0) {
           try {
             const text = adapter.parse(line + decoder.end())
             if (typeof text === 'string' && text.trim()) return resolve(text)
           } catch {}
         }
-        return fail(failure(detail))
+        return fail(failure(detail, agent))
       }
       if (line) event(line + decoder.end())
       finished = true
       if (code !== 0 || failed || !complete || !answer.trim()) return fail(failure(detail))
       resolve(answer)
     })
-    child.stdin.end(prompt, 'utf8')
-  })
-  return { done, stop }
+    child.stdin.end(input, 'utf8')
+  }
+  start().catch(reject)
+  return { done: promise.finally(() => launch?.cleanup?.()), stop: () => stop() }
 }

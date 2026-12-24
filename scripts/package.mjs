@@ -16,6 +16,7 @@ import {
 import { isBuiltin } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { build } from 'esbuild'
+import { pdfAssets, pdfNotices } from './pdf-assets.mjs'
 
 if (process.platform !== 'win32' || process.arch !== 'x64')
   throw Error('请在 Windows x64 上使用 x64 Node.js 打包。')
@@ -76,6 +77,9 @@ async function bundleServer() {
       'react-dom',
       'scheduler',
       'lucide-react',
+      'marked',
+      'pdfjs-dist',
+      'papaparse',
       '@fontsource/ibm-plex-sans',
       '@lobehub/icons-static-svg',
       'vite',
@@ -126,6 +130,16 @@ async function licenses(packages) {
       /^(?:licen[cs]e|notice|copyright|third-party-license)(?:\.txt|\.md)?$/i.test(name),
     )
     const texts = files.map((name) => readFileSync(join(dir, name), 'utf8'))
+    if (pkg.name === 'pdfjs-dist') texts.push(...pdfNotices)
+    if (!texts.length && pkg.name === 'saxes' && pkg.version === '6.0.0') {
+      texts.push(
+        await notice(
+          'saxes-6.0.0',
+          'https://raw.githubusercontent.com/lddubeau/saxes/211fa0ebec9b628affc09219199639887174bfc3/LICENSE',
+          'Copyright (c) Contributors',
+        ),
+      )
+    }
     // gitHead of @lobehub/icons-static-svg 1.107.0 in the npm registry.
     if (!texts.length && pkg.name === '@lobehub/icons-static-svg' && pkg.version === '1.107.0') {
       texts.push(
@@ -202,6 +216,7 @@ try {
   writeFileSync(output('README.md'), readme)
   copyAsset('index.html')
   copyAsset('mark.svg')
+  for (const { fileName } of pdfAssets) copyAsset(fileName)
   const packages = await bundleServer()
   await licenses(packages)
   copyFileSync(process.execPath, output('node.exe'))

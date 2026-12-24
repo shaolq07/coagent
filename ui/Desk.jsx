@@ -13,6 +13,8 @@ import {
 } from 'lucide-react'
 import './desk.css'
 import ContextView from './ContextView'
+import { summary } from './Markdown'
+import { Reply } from './FileView'
 
 import { mention, matching } from './mentions.mjs'
 const examples = ['梳理这个项目目前的进度和下一步', '复核最近的改动，指出需要补测的地方']
@@ -49,6 +51,59 @@ const queued = (job) => job.state === 'queued' || job.state === 'delivered'
 const mainFolder = (g) => (g?.roots.length === 1 ? g.roots[0] : '')
 const promptOnly = new Set(['copilot', 'kiro', 'codebuddy', 'devin', 'openhands'])
 const channelName = (available) => (available ? '直接回复' : '客户端转交')
+const directHint = {
+  qwen: 'Qwen 仅依据问题和附带资料作答。',
+  antigravity: '通过本机 agy 在后台回答，只使用问题和附带资料。',
+  dsh: '通过本机 DeepSeek Harness 在后台回答，可只读查阅项目。',
+}
+
+function SyncedAnswers({ api, gid, cwd, members }) {
+  const [data, setData] = useState()
+  const [pages, setPages] = useState([undefined])
+  const [error, fail] = useState('')
+  useEffect(() => {
+    let live = true
+    setData(null)
+    api('deskHistory', { gid, cwd, before: pages.at(-1) })
+      .then((d) => {
+        if (live) setData(d)
+      })
+      .catch((e) => {
+        if (live) fail(e.message)
+      })
+    return () => {
+      live = false
+    }
+  }, [pages])
+  if (error) return <p role="alert">{error}</p>
+  if (!data) return <small>读取中…</small>
+  return (
+    <>
+      <small>{data.project}</small>
+      {!data.items.length && <p>还没有已同步的问答。开启「持续同步」后，完成的问答会保留在共享记忆里。</p>}
+      {data.items.map((item, index) => (
+        <details key={item.id} className="syncedAnswer" open={index === 0}>
+          <summary>
+            {members.find((c) => c.id === item.agent)?.name || item.agent}
+            <small> · {new Date(item.at).toLocaleString('zh-CN', { hour12: false })}</small>
+            <div>{item.question || '提问未保留'}</div>
+          </summary>
+          <Reply text={item.answer} id={item.id} api={api} />
+        </details>
+      ))}
+      {(data.next || pages.length > 1) && (
+        <div className="row">
+          <button disabled={pages.length === 1} onClick={() => setPages(pages.slice(0, -1))}>
+            上一页
+          </button>
+          <button disabled={!data.next} onClick={() => setPages([...pages, data.next])}>
+            下一页
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
 
 export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }) {
   const cache = session.current
@@ -65,6 +120,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   const { question, memory, replyTo } = form
   const [info, setInfo] = useState(null)
   const [jobs, setJobs] = useState([])
+  const [raw, setRaw] = useState('')
   const [preview, setPreview] = useState(null)
   const [error, fail] = useState('')
   const [issue, setIssue] = useState('')
@@ -290,11 +346,26 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           <h1>协作台</h1>
           <p>同一项目共享讨论，输入 @ 指定一位成员回答。</p>
         </div>
-        {!!thread.length && (
-          <button className="plain" disabled={locked} onClick={clear}>
-            清空记录
-          </button>
-        )}
+        <div className="actions">
+          {current && ready && (
+            <button
+              className="plain"
+              onClick={() =>
+                show({
+                  title: '本项目已同步问答',
+                  body: <SyncedAnswers api={api} gid={group} cwd={current.cwd} members={members} />,
+                })
+              }
+            >
+              已同步问答
+            </button>
+          )}
+          {!!thread.length && (
+            <button className="plain" disabled={locked} onClick={clear}>
+              清空记录
+            </button>
+          )}
+        </div>
       </div>
       <div className="deskTools">
         <select
@@ -425,7 +496,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           <div className="cite">
             <CornerDownRight />
             引用 {members.find((c) => c.id === quoted?.agent)?.name || '先前'} 的回答
-            <span>{quoted?.answer.slice(0, 76)}</span>
+            <span>{quoted && summary(quoted.answer, 76)}</span>
             <button className="icon" aria-label="取消引用" onClick={() => change({ replyTo: '' })}>
               <X />
             </button>
@@ -528,7 +599,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
       {info && (
         <small className="deskHint">
           {direct
-            ? (agent === 'qwen' ? 'Qwen 仅依据问题和附带资料作答。' : '仅运行被指定的本机 CLI。') +
+            ? (Object.hasOwn(directHint, agent) ? directHint[agent] : '仅运行被指定的本机 CLI。') +
               '内容可能发往模型服务并消耗额度。Ctrl + Enter 发送。'
             : '提交后在本机等待最多 1 小时，不会启动客户端。' +
               (mcpOnly
@@ -576,14 +647,26 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
                 <small className="taskPath">{j.cwd}</small>
                 <div className="taskQuestion">{j.question}</div>
                 {j.answer && (
-                  <div className="taskAnswer" tabIndex={0}>
-                    {j.answer}
+                  <div className="taskAnswer">
+                    {raw === j.id ? (
+                      <div className="answerRaw">{j.answer}</div>
+                    ) : (
+                      <Reply text={j.answer} id={j.id} api={api} />
+                    )}
                   </div>
                 )}
                 {j.state === 'done' ? (
                   <div className="taskTools">
                     <button
                       className="plain"
+                      aria-pressed={raw === j.id}
+                      onClick={() => setRaw(raw === j.id ? '' : j.id)}
+                    >
+                      {raw === j.id ? '排版' : '原文'}
+                    </button>
+                    <button
+                      className="plain"
+                      title="复制 Markdown 原文"
                       onClick={async () => {
                         try {
                           await navigator.clipboard.writeText(j.answer)

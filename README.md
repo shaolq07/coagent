@@ -12,7 +12,7 @@
 
 ## 第一次使用
 
-1. 将 Windows x64 便携包完整解压到固定的个人目录，运行 `CoAgent.exe`。程序未签名，已包含 Node.js。本文介绍 v0.3.1 本地迭代，公开下载版本以发布页为准。
+1. 将 Windows x64 便携包完整解压到固定的个人目录，运行 `CoAgent.exe`。程序未签名，已包含 Node.js。本文介绍 v0.3.2 本地迭代，公开下载版本以发布页为准。
 2. 在 **Agent 互联** 页勾选 Codex 和 Claude Code，选择共享范围，检查历史导入、持续同步和自动加载三项开关。点击组名可以改名。
 3. 点击 **建立互联**，核对即将更新的文件并保存。重新打开客户端。在 Codex 的 `/hooks` 或对应设置里审核并信任 CoAgent 的钩子。更新命令或移动软件后可能需要重新审核。
 4. 在同一项目中用 Claude Code 正常工作一轮，再在 Codex 新建对话。试着问“上一次的工作停在哪里”。反向也可以。在 **连接检查** 中输入工作目录，预览各端将加载的内容并确认是否收到实际回调。
@@ -21,20 +21,27 @@
 
 ## 在协作台指定一位成员回复
 
-保存互联组后点 **去协作台**，或从互联页点 **进入协作台**。选择互联组和可信的项目目录，在 Windows 可以直接选文件夹。输入 `@` 从本组成员中选择一位，也可以输入客户端名称或简称。例如，在同一项目里先问 `@cc 哪些功能已经能用了？`，得到答复后再问 `@codex 结合上一轮的结论，列出最重要的测试。` 如果已加入其他成员，换成它们的名称即可。
+主页勾选成员后点侧栏 **协作台**，核对配置并保存。已保存的组也可以直接进入。选择可信的项目目录，输入 `@` 就能看到这组的全部成员，包括需要客户端转交的成员。可以先问 `@dsh 这个项目还缺什么测试？`，再问 `@agy 根据上一轮结论，给测试排个优先级。` 也可以选择其他已勾选成员。
 
 发送前可展开查看资料。支持直接回复的成员也能切换到 **客户端转交**。核对成员后点击发送或按 Ctrl + Enter。**引用追问** 或选择另一位成员复核会先生成可编辑的草稿。指定成员只决定谁接到本次问题。开启「持续同步」后，完成的问答会写入共享记忆，后续成员可在同一项目接着讨论。
 
 | 按钮 | 发送后会发生什么 |
 | --- | --- |
-| 发送给 | 启动已安装并登录的本机 CLI，限只读分析或无工具问答，最多运行 5 分钟。支持 Codex、Claude Code、Qwen Code、兼容的 OpenCode 1.19.x、DeepSeek Harness、Qoder、GitHub Copilot 和 Mistral Vibe。各端有版本和配置要求。 |
+| 发送给 | 启动已安装并登录的本机 CLI，限只读分析或无工具问答，最多运行 5 分钟。支持 Codex、Claude Code、Qwen Code、兼容的 OpenCode 1.19.x、DeepSeek Harness（含兼容的 Windows 桌面版）、Antigravity CLI、Qoder、GitHub Copilot 和 Mistral Vibe。各端有版本和配置要求。 |
 | 转交给 | 将问题排队交给该成员。其他客户端及没有可用 CLI 的成员可通过会话钩子或 MCP 收件箱接收。CoAgent 不会唤醒未运行的客户端。送达后还需客户端返回带任务标记的答复或调用 `coagent_reply`。 |
 
+- 回复默认排版显示，点击 **原文** 可查看 Markdown。**复制** 保留原文，代码块可单独复制。**已同步问答** 可查看当前组、当前项目在共享记忆中保留的问答，包括重启前的内容。
 - 默认开启 **附带同组记忆**，在组内开启「自动加载上下文」时生效。即使组设置为全局共享，协作台自动附带的资料也仅来自当前项目。取消本次勾选会跳过自动摘录，明确引用的回答仍会随问题发送。「持续同步」独立控制问答是否写回。客户端自身也可能读取本地文件或已有会话。
 - 只选择可信目录。问题、附带资料和客户端读取的内容可能发往模型服务并消耗额度。停止任务或取消转交无法撤回已经发送的资料。
 - 本机服务在内存中暂存最多 48 条协作记录，已结束记录保留约 1 小时。客户端转交的任务在本地 SQLite 中有效 1 小时。清空项目记录会取消该项目待回复的转交，保留已同步的共享记忆。暂停、重新保存或解除互联会停止该组正在执行的任务并清空该组临时记录。
 
 [查看各端直接回复条件和客户端转交步骤](docs/AGENTS.md#在协作台指定回复成员)
+
+### 在协作台查看文件
+
+回答中的本机文件链接可以直接点 **预览**。窗口右上方可选 **新窗口** 或 **下载**。从 **已同步问答** 和 **共享记忆** 打开以前的回答，也能预览原项目内仍然存在的文件。预览读取的是点击时的文件版本，CoAgent 不会把文件内容自动附到下一轮对话里。
+
+PDF 支持翻页和缩放。图片、Markdown、文本、代码、CSV、TSV 和浏览器支持的音视频可以在本机查看。Word、Excel 和 PowerPoint 提供内容预览，复杂排版请下载原件查看。[查看格式、大小及项目边界](docs/AGENTS.md#本机文件预览)
 
 **从旧版升级**时，先退出旧版托盘服务，启动新版后逐组点击 **重新配置**，核对文件并保存。手动添加的 MCP 服务仍会保留。如果 Zed 或 goose 已有名为 `coagent` 的服务，请先核实用途并处理重名。移动过安装目录时，也要更新手动配置中的程序路径。
 
@@ -44,7 +51,7 @@
 
 打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。开启 **自动加载上下文**，点击 **建立互联** 或 **保存更改**，核对文件后点击 **确认并保存**，CoAgent 才会写入客户端配置。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
 
-v0.3.1 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
+v0.3.2 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
 
 | 接入方式 | 客户端 | 记忆如何交接 |
 | --- | --- | --- |
@@ -126,16 +133,16 @@ npm run test:motion
 npm run package:win
 ```
 
-界面测试需先构建并安装 Chrome、Edge 或设置 `CHROME_PATH`。已安装 Codex 和 Claude Code CLI 的开发机还可以运行 `npm run test:clients`。它用临时用户目录、本机模拟模型和合成对话，检查两个客户端实际发出的模型请求是否包含对方的上下文。Windows 打包需要系统 PowerShell、.NET Framework C# 编译器与 tar。详见 [第三方说明](docs/THIRD_PARTY.md)。
+界面测试需先构建并安装 Chrome、Edge 或设置 `CHROME_PATH`。`npm run test:files` 验证本机文件预览、独立窗口和下载，追加 `-- --packaged` 可测试 Windows 包。已安装 Codex 和 Claude Code CLI 的开发机还可以运行 `npm run test:clients`。它用临时用户目录、本机模拟模型和合成对话，检查两个客户端实际发出的模型请求是否包含对方的上下文。Windows 打包需要系统 PowerShell、.NET Framework C# 编译器与 tar。详见 [第三方说明](docs/THIRD_PARTY.md)。
 
 ## English
 
 CoAgent shares project memory between AI assistants on the same computer. Download and extract the complete unsigned Windows x64 release, then launch `CoAgent.exe`. The interface is in Simplified Chinese with light and dark themes. Select multiple clients under **添加 Agent**, choose the scope, review the proposed files and save the group. Approve any client prompts and start a new session in the same project. When upgrading, exit the old tray app and run **重新配置** for each group.
 
-This guide covers the local v0.3.1 build. Check the releases page for the latest public version. The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
+This guide covers the local v0.3.2 build. Check the releases page for the latest public version. The app includes [22 client presets](docs/AGENTS.md). Codex, Claude Code, Antigravity, DeepSeek Harness, Cursor and OpenCode can import supported local history. Codex requires hook approval, DSH needs a compatible plugin and profile patch, and Cursor history requires a project binding. Another 13 clients use 11 hook integrations and two plugins to receive context without manual MCP setup. They capture new conversations only, with five limited to user prompts. Zed and goose get automatic MCP registration and retrieval instructions. JetBrains gets a project rule and requires manual MCP setup. Retrieval for these three depends on the model. Custom local stdio clients can use MCP tools after manual setup.
 
 In **协作台**, choose a project and type `@` to address a single group member. Compatible local CLIs can answer directly. Other clients can receive a queued question through a hook or `coagent_inbox` and return an answer with a matching marker or `coagent_reply`. A handoff expires in one hour and does not start the recipient. Automatic context stays within the selected project. You can omit it for a turn, keep an explicit quote, or disable live sync to keep the exchange out of shared memory. Sending may incur model usage charges.
 
-Testing with a local mock model covered the Codex, Claude Code, OpenCode 1.19.6 and Qwen Code 0.31.0 CLIs and the Cline plugin runtime. Amp CLI testing covered plugin discovery and event registration. Other integrations rely on simulated events, configuration or process tests.
+Testing with a local mock model covered the Codex, Claude Code, OpenCode 1.19.6 and Qwen Code 0.31.0 CLIs, the Windows DeepSeek Harness Desktop 0.2.1-rc.5 bundled CLI and the Cline plugin runtime. Antigravity CLI 1.5.29 checks covered existing login status, permissions and simulated stream responses. Amp CLI testing covered plugin discovery and event registration. Other integrations rely on simulated events, configuration or process tests.
 
 Local storage is plaintext. Shared context may be sent to the recipient's model provider. Keep private backups and machine-specific settings out of version control. Disconnect groups and remove manually configured servers before uninstalling. This project is independent of the client vendors.

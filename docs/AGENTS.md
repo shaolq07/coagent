@@ -1,4 +1,4 @@
-# 添加和配置 Agent（v0.3.1 本地版）
+# 添加和配置 Agent（v0.3.2 本地版）
 
 1. 在 **Agent 互联 → 添加 Agent** 搜索工具。把要交接工作的两个成员放进同一组。检测结果只说明本机存在相关命令或目录。
 2. 开启 **自动加载上下文**，核对成员、范围和即将修改的文件，再保存互联组。只允许某些项目参与时选「指定目录」，每行填一个项目根目录的绝对路径。
@@ -12,13 +12,30 @@
 
 ## 在协作台指定回复成员
 
-保存组后点 **去协作台**。也可以从已配置的互联组点 **进入协作台**。选择同一组和同一个项目目录，输入 `@` 从名单里选择任意成员。一次指定一位，其他成员可以在之后的轮次接手。客户端全名和标识都可用，`@cc` 指 Claude Code，`@codex` 指 Codex。未输入 `@` 时请留意发送按钮上的成员名称。
+从「Agent 互联」选择成员，点侧栏 **协作台**。有未保存的改动时，先核对配置并保存。选择项目目录后，输入 `@` 可以看到这个组的所有成员和各自的回复方式。全名和简称都可用，如 `@cc`、`@codex`、`@dsh` 和 `@agy`。一次指定一位，其他成员可以在之后的轮次接手。未输入 `@` 时请留意发送按钮上的成员名称。
 
 例如，先请 `@Qwen Code 根据已有资料概括发布计划`。收到回答后，选择另一位成员复核，检查草稿与引用再发送。也可以在同一项目里问 `@cc 这个计划还缺哪些测试？`。希望下一位自动看到上轮问答时，开启「持续同步」和「自动加载上下文」，并保持 **附带同组记忆** 勾选。
 
 - **本次发送的资料** 可以展开预览。即使组允许全局共享，协作台的自动摘录和任务投递都只匹配当前项目。取消「附带同组记忆」会去掉自动摘录，手动引用仍保留，想一并移除时点「取消引用」。引用使用过滤后的问题和答复，分别最多 2,000 和 8,000 个字符。
 - **关闭持续同步** 后，协作台仍可显示答复，并允许手动引用。CoAgent 不会把这次完成的协作台问答写入共享记忆。客户端自己的会话、日志、模型服务及其他历史导入仍受各自设置控制。
 - **清空记录** 会移除本项目的临时对话并取消待回复的转交，已同步的共享记忆单独保留。暂停、重新保存或解除组会停止该组任务并清空临时记录。服务内存最多暂存 48 条协作记录，已结束记录保留约 1 小时。
+- **已同步问答** 按当前组和项目查看保存在共享记忆里的记录。每条消息已经过过滤，最多保留 8,000 个字符。删除共享记忆后，对应的内容也会从这里移除。回复默认按 Markdown 排版，可以在临时讨论中切换 **原文** 或复制代码块。
+
+### 本机文件预览
+
+在回答中点文件名预览，右上角可以另开窗口、下载或关闭。关闭页内预览不影响已经打开的新窗口。按 Esc 只关闭当前弹窗。可从协作台「已同步问答」或共享记忆详情再次打开，本机文件已移动、删除或改名时，原链接会失效。
+
+| 文件 | 可查看内容 | 单个文件上限 |
+| --- | --- | --- |
+| PDF | 本地渲染、翻页、缩放。加密文件请下载后打开 | 24 MiB |
+| PNG、JPEG、WebP、GIF、BMP、AVIF | 图片、缩放 | 16 MiB |
+| DOCX、XLSX、PPTX | 段落、工作表、每页文字。最多 32 节，每表 200 行、48 列。仅显示公式缓存值，不执行公式或加载外部对象 | 16 MiB |
+| CSV、TSV | 最多 200 行、48 列 | 4 MiB |
+| Markdown、文本、代码 | 支持 UTF-8、带 BOM 的 UTF-16 和 GB18030。HTML、SVG 与脚本只显示源码，部分类型下载时追加 .txt | 2 MiB |
+| 本机浏览器支持的常见音视频 | 使用播放控件，具体解码能力取决于浏览器 | 32 MiB |
+| ODT、ODS、ODP、EPUB、RTF | 仅下载 | 16 MiB |
+
+只在点击时读取文件。相对路径基于原回答的工作目录，绝对路径须在同一项目内。范围按当前组的指定根目录、Git 项目根目录或所选文件夹核对。全局记忆不放宽文件访问范围。网络共享、设备路径、链接、常见凭据文件和未知格式会被拒绝。新窗口仅接收本次文件的副本，重新加载窗口后需要从原回答再次打开。
 
 ### 直接回复
 
@@ -30,7 +47,8 @@
 | [Claude Code](https://code.claude.com/docs/en/cli-reference) | 只开放 Read、Glob、Grep。企业管理的策略或钩子仍可能生效。 |
 | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/headless/) | 使用安全模式，工具调用上限为零。依据问题和提供的资料回答，不能主动查看文件。 |
 | [OpenCode](https://opencode.ai/docs/permissions/) | 限能核实 npm 软件包版本的 1.19.x，且没有自定义配置路径、权限覆盖或已配置的 MCP 服务。直接任务只开放读取、匹配文件和检索。 |
-| [DeepSeek Harness CLI](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) | 需支持 headless 的 `--permission-mode read-only` 和 `--approval-policy never`，需要审批的操作会被拒绝。请单独确认 headless 的模型凭据，桌面版登录不保证可用。 |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md#credentials) | `@dsh` 支持兼容的独立 CLI 和 [Windows 桌面版内置命令行](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md#terminal-command)。临时启用 DSH 托管认证，只读查阅所选项目。桌面版官方默认路由在本机预检提示缺少密钥时，可改用已登录的 DeepSeek 账号。无需另外打开客户端或安装用于原生会话同步的钩子。 |
+| [Antigravity CLI](https://antigravity.google/docs/cli/headless/) | `@agy` 或 `@Antigravity` 使用本机 agy 已有登录。发送前静默检查登录状态，失败时停止。使用独立空目录，只依据提问和附带的项目资料回答。禁用命令、文件、网页和 MCP 工具。用户级全局配置仍可能生效。 |
 | [Qoder CLI](https://docs.qoder.com/cli/cli-reference) | 只开放 Read、Grep、Glob，使用严格的 MCP 配置和非交互权限模式。 |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) | 只开放 view、grep、glob，禁止写入和 shell，要求已安装独立 CLI。 |
 | [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/work-with-cli) | 需支持从标准输入读取任务，工具限制为 read_file 和 grep。 |

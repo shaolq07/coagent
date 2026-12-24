@@ -1,0 +1,135 @@
+.app .answerBody,
+.app .answerRaw {
+  color: var(--text);
+  line-height: 1.78;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.app .answerRaw {
+  white-space: pre-wrap;
+}
+.app .answerBody :is(p, ul, ol, blockquote, .answerCode, .answerTable) {
+  margin: 0 0 0.8em;
+  color: inherit;
+  line-height: inherit;
+}
+.app .answerBody :is(h2, h3, h4, h5, h6) {
+  font-size: 1.06em;
+  font-weight: 600;
+  margin: 1.2em 0 0.45em;
+  line-height: 1.5;
+}
+.app .answerBody h2 {
+  font-size: 1.2em;
+}
+.app .answerBody strong {
+  font-weight: 600;
+}
+.app .answerBody :is(ul, ol) {
+  padding-left: 1.6em;
+}
+.answerBody li + li {
+  margin-top: 0.32em;
+}
+.answerBody li {
+  padding-left: 0.15em;
+}
+.answerBody li::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+.answerBody li.answerCheck {
+  list-style: none;
+  margin-left: -1.45em;
+}
+.app .answerBody input[type='checkbox'] {
+  width: 1em;
+  min-height: 0;
+  vertical-align: middle;
+}
+.app .answerBody li > :is(ul, ol) {
+  margin-top: 0.35em;
+}
+.app .answerBody :is(p, ul, ol, blockquote, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+.app .answerBody :is(p, ul, ol, blockquote, .answerTable, .answerCode):last-child {
+  margin-bottom: 0;
+}
+.app .answerBody blockquote {
+  color: var(--muted);
+  border-left: 3px solid var(--control);
+  padding-left: 1em;
+}
+.app .answerBody hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 1.2em 0;
+}
+.app .answerBody a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.app .answerBody code {
+  display: inline;
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  font-size: 0.94em;
+  background: var(--active);
+  white-space: pre-wrap;
+}
+.app .answerBody .answerTable,
+.app .answerBody .answerCode {
+  overflow: auto;
+  max-width: 100%;
+  border-radius: 9px;
+  border: 1px solid var(--rule);
+}
+.answerTable table {
+  border-collapse: collapse;
+  font-size: 0.94em;
+  width: 100%;
+  overflow-wrap: normal;
+}
+.answerTable th,
+.answerTable td {
+  border-bottom: 1px solid var(--rule);
+  padding: 0.46em 0.9em;
+  min-width: 6em;
+}
+.answerTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+.answerTable th,
+.answerCode > div {
+  background: var(--active);
+  font-weight: 500;
+}
+.app .answerCode > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.app .answerCode button {
+  font-size: inherit;
+  min-height: 26px;
+}
+.app .answerCode pre,
+.app .answerCode code {
+  margin: 0;
+  padding: 0;
+  display: block;
+  white-space: pre;
+  font-size: 13px;
+  background: transparent;
+}
+.app .answerCode pre {
+  padding: 12px;
+  overflow: auto;
+  max-height: 45vh;
+}

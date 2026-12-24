@@ -46,7 +46,13 @@ test('each more-cli preset passes Unicode and quoted prompts untouched on stdin 
       cwd: process.cwd(),
       env: { SystemRoot: process.env.SystemRoot },
     })
-    assert.deepEqual(JSON.parse(await done), { args: spec.args, prompt: input, direct: '1' }, id)
+    const result = JSON.parse(await done)
+    if (id === 'dsh') {
+      const [flag, path] = result.args.splice(2, 2)
+      assert.equal(flag, '--patch')
+      assert.match(path, /[\\/]coagent\.yml$/)
+    }
+    assert.deepEqual(result, { args: spec.args, prompt: input, direct: '1' }, id)
     assert.throws(() => spec.parse(' \r\n'))
   }
 })
