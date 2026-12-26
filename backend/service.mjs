@@ -302,11 +302,11 @@ export class Service {
       }
     }
   }
-  api(action, p = {}) {
+  api(action, p = {}, signal) {
     const s = this.store
     switch (action) {
       case 'chooseFolder':
-        return pickFolder().then((path) => ({ path }))
+        return pickFolder(signal).then((path) => ({ path }))
       case 'deskStatus':
         return this.desk.status()
       case 'deskSessions':

@@ -1,12 +1,12 @@
 # CoAgent
 
-**v0.5.0 · 跨 Agent 无缝接续**
+**v0.5.1 · 跨 Agent 无缝接续**
 
 在 Codex 里定好方案，打开同一项目的 Claude Code，输入 **「继续」**。CoAgent 从本机已同步的对话中选出相关摘录，让另一位 Agent 知道你们做了什么决定、为什么这样选，以及下一步要做什么。
 
 [官网](https://shaolq07.github.io/coagent/) · [已发布版本与校验文件](https://github.com/shaolq07/coagent/releases) · [English](#english) · [MIT](LICENSE)
 
-**[公开下载 v0.5.0](https://github.com/shaolq07/coagent/releases/tag/v0.5.0)** · [Windows x64](https://github.com/shaolq07/coagent/releases/download/v0.5.0/CoAgent-0.5.0-win-x64.zip) · [Mac 预览版（Apple 芯片）](https://github.com/shaolq07/coagent/releases/download/v0.5.0/CoAgent-0.5.0-macos-arm64.zip) · [Mac 预览版（Intel）](https://github.com/shaolq07/coagent/releases/download/v0.5.0/CoAgent-0.5.0-macos-x64.zip)
+**[公开下载 v0.5.1](https://github.com/shaolq07/coagent/releases/tag/v0.5.1)** · [Windows x64](https://github.com/shaolq07/coagent/releases/download/v0.5.1/CoAgent-0.5.1-win-x64.zip) · [Mac 预览版（Apple 芯片）](https://github.com/shaolq07/coagent/releases/download/v0.5.1/CoAgent-0.5.1-macos-arm64.zip) · [Mac 预览版（Intel）](https://github.com/shaolq07/coagent/releases/download/v0.5.1/CoAgent-0.5.1-macos-x64.zip)
 
 **从旧版升级前请先[备份数据](#从旧版升级)。** 从 v0.4.0 以前的版本升级时，首次启动会加密原数据库中的受保护字段，迁移后无法再用这些旧版读取。
 
@@ -18,7 +18,7 @@
 
 ## 第一次使用
 
-两个平台的下载包均含 Node.js。请自行安装并登录想连接的 Agent。核对来源和 [SHA-256](https://github.com/shaolq07/coagent/releases/download/v0.5.0/SHA256SUMS.txt) 后，将整个 CoAgent 文件夹解压到固定的个人目录。程序尚未签名，系统可能阻止运行，请遵守设备安全策略。
+两个平台的下载包均含 Node.js。请自行安装并登录想连接的 Agent。核对来源和 [SHA-256](https://github.com/shaolq07/coagent/releases/download/v0.5.1/SHA256SUMS.txt) 后，将整个 CoAgent 文件夹解压到固定的个人目录。程序尚未签名，系统可能阻止运行，请遵守设备安全策略。
 
 | 平台 | 启动方式 |
 | --- | --- |
@@ -51,7 +51,7 @@
 
 主页勾选成员后点侧栏 **协作台**，核对配置并保存。已保存的组也可以直接进入。选择可信的项目目录，输入 `@` 就能看到这组的全部成员，包括需要客户端转交的成员。可以先问 `@dsh 这个项目还缺什么测试？`，再问 `@agy 根据上一轮结论，给测试排个优先级。` 也可以选择其他已勾选成员。
 
-发送前可展开查看资料。支持直接回复的成员也能切换到 **客户端转交**。核对成员后点击发送或按 Ctrl + Enter。**引用追问** 或选择另一位成员复核会先生成可编辑的草稿。指定成员只决定谁接到本次问题。开启「持续同步」后，完成的问答会写入共享记忆，后续成员可在同一项目接着讨论。
+发送前可展开查看资料。支持直接回复的成员也能切换到 **客户端转交**。核对成员后点击发送或按 Enter，Shift + Enter 换行。Ctrl / ⌘ + Enter 也可发送。输入法选字或 @ 选择成员时，Enter 只确认选择。**引用追问** 或选择另一位成员复核会先生成可编辑的草稿。指定成员只决定谁接到本次问题。开启「持续同步」后，完成的问答会写入共享记忆，后续成员可在同一项目接着讨论。
 
 | 按钮 | 发送后会发生什么 |
 | --- | --- |
@@ -89,7 +89,7 @@ PDF 支持翻页和缩放。图片、Markdown、文本、代码、CSV、TSV 和�
 
 打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。按需设置同步和自动加载，点击 **建立互联** 或 **保存更改**，核对文件后点击 **确认并保存**，CoAgent 才会写入客户端配置。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
 
-v0.5.0 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
+v0.5.1 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
 
 | 接入方式 | 客户端 | 记忆如何交接 |
 | --- | --- | --- |
@@ -185,15 +185,15 @@ npm run build:site
 npm run test:site
 ```
 
-- 在 `release/` 查看 `CoAgent-0.5.0-win-x64.zip`、`CoAgent-0.5.0-macos-arm64.zip` 和 `CoAgent-0.5.0-macos-x64.zip`。校验文件在 `release/v0.5.0/SHA256SUMS.txt`，各包内有入门说明 `START-HERE.txt`。可另用 `npm run test:first-run` 在临时目录验证 Windows 包首次运行。
-- 打开 `release/v0.5.0/site/index.html` 预览页面。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的三个包，执行 `npm run build:site` 和 `npm run test:site`。
-- 静态站点归档为 `release/CoAgent-site-0.5.0.zip`。预览时请保留 `index.html`、`assets/`、`downloads/` 和其他资源的相对位置。签名或更换任何可执行文件后，请重新打包、生成校验文件并构建网页。
+- 在 `release/` 查看 `CoAgent-0.5.1-win-x64.zip`、`CoAgent-0.5.1-macos-arm64.zip` 和 `CoAgent-0.5.1-macos-x64.zip`。校验文件在 `release/v0.5.1/SHA256SUMS.txt`，各包内有入门说明 `START-HERE.txt`。可另用 `npm run test:first-run` 在临时目录验证 Windows 包首次运行。
+- 打开 `release/v0.5.1/site/index.html` 预览页面。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的三个包，执行 `npm run build:site` 和 `npm run test:site`。
+- 静态站点归档为 `release/CoAgent-site-0.5.1.zip`。预览时请保留 `index.html`、`assets/`、`downloads/` 和其他资源的相对位置。签名或更换任何可执行文件后，请重新打包、生成校验文件并构建网页。
 
 GitHub Pages 另有 `CoAgent website` 工作流。发布前请确认工作流所用的归档文件和校验值与 `package.json` 版本一致。日常推送不会自动更新官网。
 
 ## English
 
-**Pick up a conversation in another agent.** Agree on a plan in Codex, open a fresh Claude Code session in the same project and type “continue.” CoAgent selects excerpts from synced conversations on your computer. [Try the interactive demo](https://shaolq07.github.io/coagent/#demo) or [download v0.5.0](https://github.com/shaolq07/coagent/releases/tag/v0.5.0) for Windows x64 or macOS (preview). **Back up your data before upgrading.** Versions before v0.4.0 cannot read the encrypted database.
+**Pick up a conversation in another agent.** Agree on a plan in Codex, open a fresh Claude Code session in the same project and type “continue.” CoAgent selects excerpts from synced conversations on your computer. [Try the interactive demo](https://shaolq07.github.io/coagent/#demo) or [download v0.5.1](https://github.com/shaolq07/coagent/releases/tag/v0.5.1) for Windows x64 or macOS (preview). **Back up your data before upgrading.** Versions before v0.4.0 cannot read the encrypted database.
 
 Extract the entire folder and keep it in a fixed location. The bundles include Node.js and are unsigned. Check the source and SHA-256 before opening them. On Windows x64, run `CoAgent.exe`. On macOS 13.5 or later, choose `arm64` for Apple silicon or `x64` for Intel, open `CoAgent.command` and keep Terminal open while using the browser interface. Control+C stops the service. Neither Mac build has been signed with Developer ID, notarized or tested on Mac hardware.
 

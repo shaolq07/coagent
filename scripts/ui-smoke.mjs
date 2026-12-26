@@ -27,6 +27,10 @@ for (const f of ['.codex', '.gemini/antigravity/brain', '.dsh/sessions'])
 const output = resolve('.local')
 mkdirSync(output, { recursive: true })
 const api = await serve(data, home)
+// Exercise the picker on Linux CI too. Intercept every request before the
+// isolated service could open a native dialog on the machine running the test.
+const realState = api.service.state.bind(api.service)
+api.service.state = () => ({ ...realState(), picker: true })
 const executablePath = [
   process.env.CHROME_PATH,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -44,8 +48,39 @@ try {
     if (m.type() === 'error') errors.push(m.text())
   })
   page.setDefaultTimeout(12000)
+  const pickerURL = '**/api/chooseFolder'
+  await page.route(pickerURL, (route) => route.fulfill({ json: { path: project } }))
   await page.goto(api.url)
   const button = (name) => page.getByRole('button', { name, exact: true })
+  const folder = page.getByLabel('协作项目目录')
+  const chat = page.getByLabel('协作任务')
+  const readyToSend = (name) =>
+    button('发送给 ' + name)
+      .and(page.locator(':enabled'))
+      .waitFor()
+  async function interruptPicker(whileOpen) {
+    const release = Promise.withResolvers()
+    await page.route(
+      pickerURL,
+      async (route) => {
+        await release.promise
+        await route.fulfill({ json: { path: home } })
+      },
+      { times: 1 },
+    )
+    const [request] = await Promise.all([page.waitForRequest(pickerURL), button('选择文件夹').click()])
+    try {
+      await button('取消选择').waitFor()
+      await whileOpen()
+      // Both an explicit cancel and changing the project should immediately
+      // make the UI usable, even while the native dialog has not returned.
+      await button('选择文件夹').waitFor()
+    } finally {
+      release.resolve()
+    }
+    await request.response()
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+  }
   const shot = async (name) => {
     if (name === 'dark-1440' || name.startsWith('builder-')) {
       assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), '/mark.svg')
@@ -158,9 +193,33 @@ try {
       },
     }
   }
+  // Simulate an interrupted first probe, then allow a real retry.
+  await page.evaluate(() => {
+    const fetch = window.fetch
+    window.fetch = (...args) => {
+      if (args[0] === '/api/deskStatus') {
+        window.fetch = fetch
+        return Promise.reject(new Error('首次检测超时'))
+      }
+      return fetch(...args)
+    }
+  })
   await button('协作台').click()
-  await page.getByLabel('协作项目目录').fill(project)
-  await page.getByLabel('协作任务').fill('梳理项目当前进展')
+  await page.getByText('首次检测超时').waitFor()
+  await folder.fill('')
+  await chat.fill('梳理项目当前进展')
+  await page.locator('.recipientRow').getByRole('button', { name: '重新检测' }).click()
+  await page.getByLabel('回复方式', { exact: true }).waitFor()
+  await chat.press('Enter')
+  await page.getByText(/请先选择项目文件夹/).waitFor()
+  assert.equal(tasks.length, 0)
+  await interruptPicker(() => button('取消选择').click())
+  assert.equal(await folder.inputValue(), '')
+  assert.equal(await chat.inputValue(), '梳理项目当前进展')
+  await button('选择文件夹').click()
+  await readyToSend('Codex')
+  assert.equal(await folder.inputValue(), project)
+  assert.equal(await chat.inputValue(), '梳理项目当前进展')
   assert.equal(await page.getByLabel('附带同组记忆').isChecked(), false)
   await page.getByLabel('附带同组记忆').check()
   await page.locator('.deskContext').waitFor()
@@ -200,9 +259,17 @@ try {
     '```js\nconst value = "<test>";\n```',
     '![示意图](https://example.org/private.png) [无效链接](javascript:alert(1)) <img src=x onerror=alert(1)>',
   ].join('\n\n')
+  // A slow deskList must not be invalidated forever by the next 950 ms poll.
+  const slowList = async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    await route.continue()
+  }
+  await page.route('**/api/deskList', slowList)
   tasks[0].resolve(response)
   const answer = page.locator('.taskAnswer')
   await answer.locator('h2').filter({ hasText: '建议下一步' }).waitFor()
+  await page.unroute('**/api/deskList', slowList)
+  assert.ok(await chat.isEnabled())
   assert.equal(await answer.locator('strong').count(), 2)
   assert.equal(await answer.locator('ol li').count(), 2)
   assert.equal(await answer.locator('input:checked').count(), 1)
@@ -226,7 +293,8 @@ try {
   await button('交给 Claude Code 复核').click()
   assert.equal(tasks.length, 1)
   await page.getByLabel('附带同组记忆').uncheck()
-  await button('发送给 Claude Code').click()
+  await readyToSend('Claude Code')
+  await chat.press('Control+Enter')
   await button('停止任务').waitFor()
   assert.match(tasks[1].prompt, /补测离线导入/)
   assert.doesNotMatch(tasks[1].prompt, /CoAgent:memory/)
@@ -398,17 +466,30 @@ try {
   api.service.desk.find = (id) =>
     ['codex', 'claude', 'opencode'].includes(id) ? { command: 'simulated', args: [] } : null
   await button('进入协作台').click()
-  const folder = page.getByLabel('协作项目目录')
-  const chat = page.getByLabel('协作任务')
   await folder.fill(project)
   await chat.fill('@')
   await page.getByRole('option', { name: 'OpenCode', exact: true }).waitFor()
   await page.waitForTimeout(400)
   await shot('mentions-1350')
-  await page.getByRole('option', { name: 'OpenCode', exact: true }).click()
-  await chat.fill('查一下目前项目的格式选择')
-  await button('发送给 OpenCode').click()
+  await chat.fill('查一下目前项目的格式选择 @Open')
+  await chat.press('Enter')
+  await readyToSend('OpenCode')
+  assert.equal(await roster.count(), 0)
+  assert.equal((await chat.inputValue()).trim(), '查一下目前项目的格式选择')
+  await chat.press('End')
+  await chat.press('Shift+Enter')
+  assert.ok((await chat.inputValue()).endsWith('\n'))
+  await chat.dispatchEvent('compositionstart')
+  await chat.dispatchEvent('keydown', { key: 'Enter', code: 'Enter' })
+  await chat.dispatchEvent('compositionend')
+  for (const flags of [{ isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+    await chat.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', ...flags })
+    assert.ok(await button('发送给 OpenCode').isEnabled())
+  }
+  assert.equal(tasks.length, 2)
+  await chat.press('Enter')
   await button('停止任务').waitFor()
+  assert.equal(tasks.length, 3)
   assert.equal(tasks[2].agent, 'opencode')
   tasks[2].resolve('格式选定为 CSV。')
   await page.locator('.taskAnswer').filter({ hasText: '格式选定为 CSV。' }).waitFor()
@@ -426,19 +507,57 @@ try {
   await page.locator('.taskAnswer').filter({ hasText: '确认选择 CSV，保留标题行。' }).waitFor()
   await chat.fill('@cc 继续上一个任务')
   await page.getByLabel('附带同组记忆').check()
-  await button('发送给 Claude Code').click()
+  // A quick Enter after editing with memory enabled must cover the last
+  // keystroke, even when the debounced preview has not come back yet.
+  await chat.press('End')
+  await chat.press('!')
+  await chat.press('Enter')
   await button('停止任务').waitFor()
   assert.equal(tasks.length, 4)
   assert.equal(tasks[3].agent, 'claude')
+  assert.match(tasks[3].prompt, /继续上一个任务!/)
   assert.match(tasks[3].prompt, /保留标题行/)
   tasks[3].resolve('已核对标题行。')
   await page.locator('.taskAnswer').filter({ hasText: '已核对标题行。' }).waitFor()
+  const channel = page.getByLabel('回复方式', { exact: true })
+  await channel.selectOption('inbox')
+  await chat.fill('请在客户端接收')
+  await chat.press('Enter')
+  await button('取消转交').waitFor()
+  assert.equal(await channel.inputValue(), 'inbox')
+  assert.equal(await page.getByLabel('附带同组记忆').isChecked(), false)
+  assert.equal(tasks.length, 4)
+  await button('取消转交').click()
+  await button('取消转交').waitFor({ state: 'hidden' })
+  await channel.selectOption('direct')
   await chat.fill('@unknown 不允许误发')
   await page.getByText(/该成员不在本组/).waitFor()
   assert.ok(await button('发送给 Claude Code').isDisabled())
   await chat.fill('项目草稿')
-  await folder.fill(home)
+  const alternate = join(project, 'alternate')
+  mkdirSync(alternate)
+  await interruptPicker(() => folder.fill(alternate))
+  assert.equal(await folder.inputValue(), alternate)
   assert.equal(await chat.inputValue(), '')
+  await chat.fill('另一个目录的草稿')
+  await folder.fill(project)
+  assert.equal(await chat.inputValue(), '项目草稿')
+  await folder.fill(alternate)
+  assert.equal(await chat.inputValue(), '另一个目录的草稿')
+  await folder.fill('')
+  await chat.fill('手动输入目录前的草稿')
+  const typed = join(project, 'typed')
+  mkdirSync(join(typed, 'nested'), { recursive: true })
+  await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.url().endsWith('/api/deskPreview') && res.request().postDataJSON().cwd === typed && res.ok(),
+    ),
+    folder.fill(typed),
+  ])
+  await folder.fill(join(typed, 'nested'))
+  await chat.focus()
+  assert.equal(await chat.inputValue(), '手动输入目录前的草稿')
   await folder.fill(project)
   assert.equal(await chat.inputValue(), '项目草稿')
   await button('Agent 互联').click()

@@ -206,6 +206,47 @@ test('local management APIs require per-launch authorization, origin and host', 
   }
 })
 
+test(
+  'disconnecting a folder request cancels only that dialog and leaves the desk responsive',
+  { timeout: 10000 },
+  async (t) => {
+    const { home, data } = environment(t)
+    const server = await serve(data, home)
+    try {
+      const url = new URL(server.url)
+      const controller = new AbortController()
+      const opened = Promise.withResolvers()
+      const cancelled = Promise.withResolvers()
+      const original = server.service.api.bind(server.service)
+      server.service.api = async (action, body, signal) => {
+        if (action !== 'chooseFolder') {
+          assert.equal(signal, undefined)
+          return original(action, body)
+        }
+        signal.addEventListener('abort', () => cancelled.resolve(), { once: true })
+        opened.resolve()
+        await cancelled.promise
+        return { path: '' }
+      }
+      const request = (action, signal) =>
+        fetch(url.origin + '/api/' + action, {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + url.hash.slice(7), 'content-type': 'application/json' },
+          body: '{}',
+          signal,
+        })
+      const pending = assert.rejects(request('chooseFolder', controller.signal), { name: 'AbortError' })
+      await opened.promise
+      assert.deepEqual((await (await request('deskList')).json()).jobs, [])
+      controller.abort()
+      await Promise.all([pending, cancelled.promise])
+      assert.equal((await request('deskList')).status, 200)
+    } finally {
+      server.close()
+    }
+  },
+)
+
 test('Claude native project notes are shared, refreshed without accumulation and revoked with history', async (t) => {
   const { app, options, home, cwd, store, settled } = environment(t)
   const folder = join(home, '.claude', 'projects', 'demo')

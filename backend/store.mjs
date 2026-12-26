@@ -60,6 +60,8 @@ function fingerprint(gid, agent, session, dir, role, body) {
 
 function scrub(value) {
   if (typeof value !== 'string' || /\[CoAgent:(?:memory\]|task\]|reply:)/i.test(value)) return ''
+  // In the final replacement, only try a URL scheme at the start of a letter
+  // run. Retrying from every letter in a long pasted string is quadratic.
   return value
     .replace(/\r/g, '')
     .replace(/[\x00-\x08\x0B-\x1F\u202a-\u202e\u2066-\u2069]/g, '')
@@ -69,7 +71,7 @@ function scrub(value) {
       '$1[已隐藏]',
     )
     .replace(
-      /(?:Bearer\s+[\w./+=-]{6,}|(?<![a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{8,}|[a-z]+:\/\/[^/\s:]+:[^/\s]+@)/gi,
+      /(?:Bearer\s+[\w./+=-]{6,}|(?<![a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA)[\w-]{8,}|(?<![a-z])[a-z]+:\/\/[^/\s:]+:[^/\s]+@)/gi,
       '[已隐藏]',
     )
     .trim()

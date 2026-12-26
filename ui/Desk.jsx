@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   ChevronDown,
@@ -21,24 +21,40 @@ const examples = ['梳理这个项目目前的进度和下一步', '复核最近
 export function FolderButton({ api, onPick, label = '选择文件夹', disabled = false }) {
   const [pending, setPending] = useState(false)
   const [error, fail] = useState('')
+  const request = useRef(null)
+  const pick = useRef(onPick)
+  useLayoutEffect(() => {
+    pick.current = onPick
+  })
+  useLayoutEffect(() => () => request.current?.abort(), [])
   const choose = async () => {
-    if (pending) return
+    if (request.current) {
+      request.current.abort()
+      request.current = null
+      setPending(false)
+      return
+    }
+    const controller = new AbortController()
+    request.current = controller
     setPending(true)
     fail('')
     try {
-      const { path } = await api('chooseFolder')
-      if (path) onPick(path)
+      const { path } = await api('chooseFolder', {}, controller.signal)
+      if (!controller.signal.aborted && path) pick.current(path)
     } catch (e) {
-      fail(e.message)
+      if (!controller.signal.aborted) fail(e.message)
     } finally {
-      setPending(false)
+      if (!controller.signal.aborted) {
+        request.current = null
+        setPending(false)
+      }
     }
   }
   return (
     <>
-      <button type="button" className="folderPick" onClick={choose} disabled={pending || disabled}>
-        <FolderOpen />
-        {pending ? '选择中…' : label}
+      <button type="button" className="folderPick" onClick={choose} disabled={disabled}>
+        {pending ? <X /> : <FolderOpen />}
+        {pending ? '取消选择' : label}
       </button>
       {error && <small role="alert">{error}</small>}
     </>
@@ -225,17 +241,22 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   const [form, update] = useState(() => cache.drafts.get(draftKey(group, cwd)) || empty())
   const { question, memory, replyTo, resume } = form
   const [info, setInfo] = useState(null)
+  const [statusError, setStatusError] = useState('')
   const [jobs, setJobs] = useState([])
   const [raw, setRaw] = useState('')
   const [preview, setPreview] = useState(null)
   const [error, fail] = useState('')
   const [issue, setIssue] = useState('')
+  const [pollError, setPollError] = useState('')
   const [pending, sending] = useState(false)
   const [revision, bump] = useState(0)
   const [pick, setPick] = useState(false)
   const [index, highlight] = useState(0)
   const questionRef = useRef()
   const serial = useRef(0)
+  const applied = useRef(0)
+  const submission = useRef(null)
+  const composing = useRef(false)
   const active = jobs.find((j) => j.state === 'running')
   const locked = pending || !!active
   const quoted = jobs.find((j) => j.id === replyTo)
@@ -261,41 +282,68 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   const token = mention(question, members)
   const candidates = token && !token.error ? matching(members, token.fragment) : members
   const menu = !!(pick || (token && !token.error)) && !locked
-  const valid = ready && info && current && !locked && !token && question.trim() && (direct || !waiting)
+  const valid =
+    ready && info && cwd.trim() && !issue && !locked && !token && question.trim() && (direct || !waiting)
+  const previewInput = { agent, cwd: cwd.trim(), replyTo, memory, resume, question }
   const focus = () => requestAnimationFrame(() => questionRef.current?.focus())
   const change = (patch) => update((old) => ({ ...old, ...patch }))
   const poll = async () => {
     const n = ++serial.current
-    const r = await api('deskList')
-    if (n === serial.current) setJobs(r.jobs)
+    try {
+      const r = await api('deskList')
+      if (n > applied.current) {
+        applied.current = n
+        setJobs(r.jobs)
+        setPollError('')
+      }
+    } catch (e) {
+      if (n > applied.current) setPollError(e.message)
+    }
   }
-  const frequent = !!(active || d.running || jobs.some(queued))
+  const frequent = !!(active || d.running || jobs.some(queued) || pollError)
   const activity = jobs.map((j) => j.id + j.state).join(',')
   useEffect(() => {
     cache.group = group
     cache.agent = agent
     cache.locations.set(group, cwd)
-    const k = draftKey(group, cwd)
+    const k = draftKey(group, form.unbound ? '' : cwd)
     // Consent to include memory only applies to this send and recipient.
     if (question || replyTo || form.forward) cache.drafts.set(k, { ...form, agent, ...withoutMemory })
     else cache.drafts.delete(k)
   }, [group, cwd, agent, form])
+  useLayoutEffect(
+    () => () => {
+      submission.current = null
+    },
+    [key],
+  )
   useEffect(() => {
     let live = true
+    setStatusError('')
     api('deskStatus')
       .then((s) => {
         if (live) setInfo(s)
       })
-      .catch((e) => fail(e.message))
-    poll().catch((e) => fail(e.message))
+      .catch((e) => {
+        if (live) setStatusError(e.message)
+      })
+    void poll()
     return () => {
       live = false
-      serial.current++
+      applied.current = serial.current
     }
   }, [revision])
   useEffect(() => {
-    const t = setInterval(() => poll().catch((e) => fail(e.message)), frequent ? 950 : 20000)
-    return () => clearInterval(t)
+    let live = true
+    let t
+    const schedule = () => {
+      if (live) t = setTimeout(() => poll().then(schedule), frequent ? 950 : 20000)
+    }
+    schedule()
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
   }, [frequent])
   useEffect(() => {
     if (jobs.length && !active) refresh().catch(() => {})
@@ -306,7 +354,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     if (!cwd.trim() || !ready) return
     const t = setTimeout(
       () =>
-        api('deskPreview', { agent, cwd: cwd.trim(), replyTo, memory, resume, question })
+        api('deskPreview', previewInput)
           .then((p) => {
             if (live) setPreview({ ...p, key, location })
           })
@@ -326,9 +374,15 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   useEffect(() => {
     if (menu) document.getElementById('recipient-' + index)?.scrollIntoView({ block: 'nearest' })
   }, [menu, index])
-  function switchProject(next, path) {
+  function switchProject(next, path, typing = false) {
     const id = next.id
-    const draft = cache.drafts.get(draftKey(id, path))
+    let draft = cache.drafts.get(draftKey(id, path))
+    // Carry an unassigned question through the first folder choice (including
+    // partial typed paths). Never move a project's drafts or memory consent.
+    if (!draft && group === id && path.trim() && question && (!cwd.trim() || form.unbound)) {
+      draft = { ...empty(), question, agent, forward: form.forward, unbound: typing }
+      if (!typing) cache.drafts.delete(draftKey(id, ''))
+    }
     const target = draft?.agent || (next.members.includes(agent) ? agent : next.members[0])
     const reset = next.members.includes(target) ? target : next.members[0]
     setGroup(id)
@@ -359,29 +413,38 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     fail('')
   }
   async function send() {
-    if (!valid) return
+    if (!valid || submission.current) return
+    const attempt = {}
+    submission.current = attempt
     sending(true)
     fail('')
     try {
+      // Enter can arrive during the preview debounce. Validate that exact
+      // request now, abandoning it on navigation or any recipient/key change.
+      const checked = current || (await api('deskPreview', previewInput))
+      if (submission.current !== attempt) return
+      if (!current) setPreview({ ...checked, key, location })
       await api('deskStart', {
         agent,
         channel: direct ? 'direct' : 'inbox',
         cwd: cwd.trim(),
-        path: current.cwd,
+        path: checked.cwd,
         gid: group,
-        context: current.context,
+        context: checked.context,
         memory,
         resume,
         replyTo,
         question,
       })
-      change(empty())
+      cache.drafts.delete(draftKey(group, cwd))
+      update({ ...empty(), forward: form.forward })
       await poll()
       if (!direct) toast('已转交给 ' + client.name + '，等待客户端接收')
     } catch (e) {
       fail(e.message)
       bump((v) => v + 1)
     } finally {
+      if (submission.current === attempt) submission.current = null
       sending(false)
     }
   }
@@ -501,7 +564,14 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
             aria-label="协作项目目录"
             value={cwd}
             disabled={locked}
-            onChange={(e) => switchProject(g, e.target.value)}
+            onChange={(e) => switchProject(g, e.target.value, true)}
+            onBlur={() => {
+              // An intermediate path such as D:\ may already be valid while typing.
+              if (form.unbound && cwd.trim()) {
+                cache.drafts.delete(draftKey(group, ''))
+                change({ unbound: false })
+              }
+            }}
             placeholder="选择项目或输入本机目录"
           />
           <datalist id="desk-projects">
@@ -509,7 +579,14 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
               <option key={p} value={p} />
             ))}
           </datalist>
-          {d.picker && <FolderButton api={api} disabled={locked} onPick={(path) => switchProject(g, path)} />}
+          {d.picker && (
+            <FolderButton
+              key={JSON.stringify([group, cwd, locked])}
+              api={api}
+              disabled={locked}
+              onPick={(path) => switchProject(g, path)}
+            />
+          )}
         </div>
       </div>
       {!cwd && paths.length > 0 && (
@@ -573,10 +650,16 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
               <option value="inbox">客户端转交</option>
             </select>
           ) : (
-            <small>{info ? channelName(false) : '正在检查本机客户端'}</small>
+            <small>{info ? channelName(false) : statusError || '正在检查本机客户端'}</small>
           )}
-          {!available && info && (
-            <button className="plain link" onClick={() => bump((v) => v + 1)}>
+          {!available && (info || statusError) && (
+            <button
+              className="plain link"
+              onClick={() => {
+                fail('')
+                bump((v) => v + 1)
+              }}
+            >
               重新检测
             </button>
           )}
@@ -630,10 +713,20 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           aria-autocomplete="list"
           aria-controls={menu ? 'recipient-list' : undefined}
           aria-activedescendant={menu && candidates[index] ? 'recipient-' + index : undefined}
-          onChange={(e) => typeQuestion(e.target.value, e.nativeEvent.isComposing)}
-          onCompositionEnd={(e) => typeQuestion(e.currentTarget.value)}
+          onChange={(e) => typeQuestion(e.target.value, composing.current || e.nativeEvent.isComposing)}
+          onCompositionStart={() => {
+            composing.current = true
+          }}
+          onCompositionEnd={(e) => {
+            composing.current = false
+            typeQuestion(e.currentTarget.value)
+          }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
+            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+            if (e.key === 'Enter' && e.repeat && !e.shiftKey) {
+              e.preventDefault()
+              return
+            }
             if (menu) {
               if (e.key === 'Escape') {
                 e.preventDefault()
@@ -656,9 +749,9 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
                 }
               }
             }
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
               e.preventDefault()
-              send()
+              if (!menu) send()
             }
           }}
         />
@@ -680,7 +773,12 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
               停止任务
             </button>
           ) : (
-            <button className="primary" onClick={send} disabled={!valid} title="Ctrl + Enter">
+            <button
+              className="primary"
+              onClick={send}
+              disabled={!valid}
+              title="Enter 发送，Shift + Enter 换行"
+            >
               {pending ? '发送中…' : (direct ? '发送给 ' : '转交给 ') + client.name}
               <ArrowUp />
             </button>
@@ -719,9 +817,22 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
         </details>
       )}
       {current && !current.context && memory && <small>本项目还没有可附带的记忆。</small>}
+      {ready && question.trim() && !cwd.trim() && (
+        <small className="deskHint" role="status">
+          请先选择项目文件夹，也可以粘贴本机目录或点击最近项目。
+        </small>
+      )}
+      {ready && cwd.trim() && !issue && !project && (
+        <small className="deskHint" role="status">
+          正在检查项目目录…
+        </small>
+      )}
       {issue && (
         <div className="deskError" role="alert">
           {issue}
+          <button className="plain link" disabled={locked} onClick={() => bump((v) => v + 1)}>
+            重新检查
+          </button>
         </div>
       )}
       {error && (
@@ -729,15 +840,17 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           {error}
         </div>
       )}
+      {pollError && <small role="status">{pollError}</small>}
       {info && (
         <small className="deskHint">
           {direct
             ? (Object.hasOwn(directHint, agent) ? directHint[agent] : '仅运行被指定的本机 CLI。') +
-              '内容可能发往模型服务并消耗额度。Ctrl + Enter 发送。'
+              '内容可能发往模型服务并消耗额度。'
             : '提交后在本机等待最多 1 小时，客户端领取后可能发往模型服务。' +
               (mcpOnly
                 ? '请在该客户端的同一项目使用 MCP 收件箱 coagent_inbox 领取，并用 coagent_reply 回传。'
-                : '请在该客户端打开同一项目的新会话。收到带标记的答复才会在这里显示。也可用 MCP 收件箱回复。')}
+                : '请在该客户端打开同一项目的新会话。收到带标记的答复才会在这里显示。也可用 MCP 收件箱回复。')}{' '}
+          Enter 发送，Shift + Enter 换行。
         </small>
       )}
       {thread.length === 0 ? (

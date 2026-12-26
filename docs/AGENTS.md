@@ -1,4 +1,4 @@
-# 添加和配置 Agent（v0.5.0）
+# 添加和配置 Agent（v0.5.1）
 
 请先核对来源和 SHA-256，再完整解压。Windows x64 使用 `CoAgent.exe`。macOS 13.5 及以上可按芯片选择 Apple 芯片 `arm64` 或 Intel `x64` 预览版，双击 `CoAgent.command` 后保持终端打开，按 Control+C 停止服务。所有版本尚未签名，两个 Mac 版本均未公证，也未在 Mac 实机上测试。请遵守设备安全策略。
 

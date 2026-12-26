@@ -5,8 +5,20 @@ import { posix, win32 } from 'node:path'
 // Keep the script constant. Base64 avoids the legacy PowerShell console code page.
 const script = [
   "$ErrorActionPreference = 'Stop'",
+  'Add-Type -AssemblyName System.Windows.Forms',
   '$shell = New-Object -ComObject Shell.Application',
-  "$folder = $shell.BrowseForFolder(0, 'CoAgent · 选择项目根目录', 0x251, 0)",
+  // A hidden console has no foreground owner. Give the shell dialog its own
+  // topmost owner so it doesn't disappear behind a maximized browser.
+  '$owner = New-Object System.Windows.Forms.Form',
+  'try {',
+  "  $owner.Text = 'CoAgent · 选择项目根目录'",
+  "  $owner.StartPosition = 'CenterScreen'",
+  '  $owner.Opacity = 0',
+  '  $owner.TopMost = $true',
+  '  $owner.Show()',
+  '  $owner.Activate()',
+  '  $folder = $shell.BrowseForFolder($owner.Handle.ToInt32(), $owner.Text, 0x251, 0)',
+  '} finally { $owner.Dispose() }',
   'if ($null -eq $folder) { exit 0 }',
   '$path = $folder.Self.Path',
   'if (-not [IO.Directory]::Exists($path)) { exit 1 }',
@@ -24,14 +36,18 @@ const appleScript = [
 ].join('\n')
 
 const unavailable = '无法打开系统目录选择器，请手动填写项目绝对路径'
+const timedOut = '选择文件夹超时，请重新选择或手动填写项目绝对路径'
 
 export function createPicker({
   platform = process.platform,
   root = process.env.SystemRoot,
   run = execFile,
+  timeoutMs = 90_000,
 } = {}) {
   let current
-  async function pickFolder() {
+  async function pickFolder(signal) {
+    if (!(signal instanceof AbortSignal)) signal = undefined
+    if (signal?.aborted) return ''
     const mac = platform === 'darwin'
     if (!mac && platform !== 'win32') throw Error('目录选择器仅支持 Windows 和 macOS，请手动填写项目绝对路径')
     if (current) throw Error('请先完成已打开的目录选择')
@@ -47,12 +63,33 @@ export function createPicker({
       maxBuffer: 128 * 1024,
     }
     return new Promise((resolve, reject) => {
-      const request = { cancelled: false }
-      current = request
+      let child
+      const cancel = () => stop(false)
+      const timer = setTimeout(() => stop(true), timeoutMs)
+      current = cancel
+      signal?.addEventListener('abort', cancel, { once: true })
+      // Release synchronously, even if the native process never acknowledges
+      // termination. A late callback must not unlock a newer picker.
+      function release() {
+        if (current !== cancel) return false
+        current = undefined
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', cancel)
+        return true
+      }
+      function stop(expired) {
+        if (!release()) return
+        try {
+          child?.kill()
+        } catch {
+          // The dialog may already have closed.
+        }
+        if (expired) reject(Error(timedOut))
+        else resolve('')
+      }
       try {
-        request.child = run(exe, args, options, (error, stdout) => {
-          current = undefined
-          if (request.cancelled) return resolve('')
+        child = run(exe, args, options, (error, stdout) => {
+          if (!release()) return
           if (error) return reject(Error(unavailable))
           if (mac) {
             const path = stdout.replace(/\r?\n$/, '')
@@ -73,15 +110,12 @@ export function createPicker({
           resolve(path)
         })
       } catch {
-        current = undefined
-        reject(Error(unavailable))
+        if (release()) reject(Error(unavailable))
       }
     })
   }
   function closePicker() {
-    if (!current || current.cancelled) return
-    current.cancelled = true
-    current.child.kill()
+    current?.()
   }
   return { pickFolder, closePicker }
 }

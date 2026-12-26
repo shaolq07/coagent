@@ -102,15 +102,27 @@ if (token) {
   sessionStorage.keyCoagent = token
   history.replaceState(null, '', '/')
 }
-async function api(action, p = {}) {
-  const r = await fetch('/api/' + action, {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify(p),
-  })
-  const d = await r.json()
-  if (!r.ok) throw Error(d.error || '此窗口未获授权，请从托盘重新打开 CoAgent。')
-  return d
+async function api(action, p = {}, signal) {
+  // Only time out reads. An interrupted write might already have started a task.
+  if (!signal && ['deskStatus', 'deskPreview', 'deskList'].includes(action)) {
+    signal = AbortSignal.timeout(15_000)
+  }
+  try {
+    const r = await fetch('/api/' + action, {
+      method: 'POST',
+      signal,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(p),
+    })
+    const d = await r.json()
+    if (!r.ok) throw Error(d.error || '此窗口未获授权，请从托盘重新打开 CoAgent。')
+    return d
+  } catch (e) {
+    if (signal?.reason?.name === 'TimeoutError') {
+      throw Error(action === 'deskList' ? '读取任务状态超时，正在重试。' : '本机服务响应超时，请重新检查。')
+    }
+    throw e
+  }
 }
 const time = (n) => (n ? new Date(n).toLocaleString('zh-CN', { hour12: false }) : '尚无记录')
 const groupOf = (data, a) => data.groups.find((g) => g.members.includes(a))
@@ -673,7 +685,7 @@ function App() {
           <div className="local">
             <span className="dot on" />
             <span>本机服务运行中</span>
-            <small>v0.5.0</small>
+            <small>v0.5.1</small>
           </div>
         </div>
       </aside>

@@ -53,8 +53,16 @@ export async function serve(data, home) {
           if ((bytes += chunk.length) > 128000) return send(413, '{}')
           bufs.push(chunk)
         }
-        const result = await service.api(path.slice(5), JSON.parse(Buffer.concat(bufs).toString()))
-        send(200, JSON.stringify(result))
+        const action = path.slice(5)
+        // A folder dialog belongs to the page that asked for it. Do not tie
+        // running agent jobs to HTTP connection lifetimes.
+        const picker = action === 'chooseFolder' ? new AbortController() : null
+        if (picker) {
+          if (res.destroyed) return
+          res.once('close', () => picker.abort())
+        }
+        const result = await service.api(action, JSON.parse(Buffer.concat(bufs).toString()), picker?.signal)
+        if (!res.destroyed) send(200, JSON.stringify(result))
       } else {
         const file = path === '/' ? 'index.html' : path.slice(1)
         const pdf = /^pdf\/(?:build|cmaps|standard_fonts|wasm)\/[\w.-]+\.(?:mjs|js|ttf|pfb|bcmap|wasm)$/.test(
