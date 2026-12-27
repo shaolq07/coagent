@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
@@ -62,7 +62,8 @@ test(
     }
     assert.equal(
       api('deskPreview', { agent: 'codex', cwd: cwd.replaceAll('\\', '/') }).cwd,
-      cwd.toLowerCase(),
+      // Windows TEMP can use an 8.3 alias for the account name.
+      realpathSync.native(cwd).toLowerCase(),
     )
   },
 )
