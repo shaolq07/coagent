@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+} from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -168,6 +177,38 @@ test('Claude only exposes read tools, excludes project settings, MCP and user ho
   assert.equal(args[args.indexOf('--setting-sources') + 1], 'user')
   assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { disableAllHooks: true })
 })
+
+test(
+  'Windows checks the project and aliased profile without reading configurations above it',
+  { skip: !win },
+  async (t) => {
+    const f = fixture(t)
+    const parent = f.env.HOME
+    const profile = join(parent, 'profile')
+    const alias = join(parent, 'alias')
+    const workspace = join(profile, 'workspace')
+    mkdirSync(workspace, { recursive: true })
+    symlinkSync(profile, alias, 'junction')
+    const env = { ...f.env, USERPROFILE: alias, CODEX_HOME: join(alias, '.codex') }
+    const options = { cwd: realpathSync.native(workspace), env }
+    const config = (where) => {
+      mkdirSync(join(where, '.codex'))
+      writeFileSync(join(where, '.codex/config.toml'), 'model_provider="custom"')
+    }
+    config(parent)
+    const mock =
+      readInput +
+      `
+    console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'ok'}}))
+    console.log(JSON.stringify({type:'turn.completed'}))`
+    assert.equal(await f.run(mock, options).done, 'ok')
+    config(profile)
+    await assert.rejects(f.run(mock, options).done, /自定义服务/)
+    writeFileSync(join(profile, '.codex/config.toml'), 'model_provider="openai"')
+    config(workspace)
+    await assert.rejects(f.run(mock, options).done, /自定义服务/)
+  },
+)
 
 test('custom provider, unparseable config or unsupported CLI is blocked before any send', async (t) => {
   const f = fixture(t)

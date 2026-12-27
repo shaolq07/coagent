@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
@@ -155,9 +155,20 @@ function codexGuard(cwd, env) {
   const home = env.CODEX_HOME || join(user, '.codex')
   const invalid = '无法核对 Codex 配置，已停止发送。请检查用户和项目的 config.toml。'
   if (!isAbsolute(home)) return invalid
+  // The desk resolves the workspace to its physical path. USERPROFILE may
+  // still use an 8.3 alias or junction. Stop at either spelling of the user
+  // directory so unrelated ancestor configurations cannot block a turn.
+  let boundary = user
+  if (win) {
+    try {
+      boundary = realpathSync.native(user)
+    } catch {
+      // Keep checking every ancestor if the profile can't be resolved.
+    }
+  }
   const paths = new Set([join(home, 'config.toml')])
   for (let dir = cwd; ; dir = dirname(dir)) {
-    if (!relative(user, dir)) break
+    if (!relative(user, dir) || (boundary !== user && !relative(boundary, dir))) break
     paths.add(join(dir, '.codex', 'config.toml'))
     if (dirname(dir) === dir || existsSync(join(dir, '.git'))) break
   }
