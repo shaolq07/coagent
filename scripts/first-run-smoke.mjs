@@ -196,6 +196,9 @@ try {
     const desk = environment('协作台 新用户')
     const folder = create(join(desk.HOME, '中文 项目'))
     const nested = create(join(folder, '子目录'))
+    // A Windows profile may be written as an 8.3 alias in TEMP. The saved
+    // workspace and the child process use the expanded filesystem path.
+    const workspace = (path) => realpathSync.native(path).toLowerCase()
     const log = join(desk.HOME, 'launches.txt')
     write(join(desk.HOME, '.local/bin/claude.exe'))
     write(
@@ -219,7 +222,7 @@ try {
         if (first) await button('保存并进入协作台').click()
         const field = page.getByLabel('协作项目目录')
         await field.waitFor()
-        assert.equal((await field.inputValue()).toLowerCase(), folder.toLowerCase())
+        assert.equal((await field.inputValue()).toLowerCase(), workspace(folder))
         if (!first) await field.fill('"' + nested + '"')
         const chat = page.getByLabel('协作任务')
         await chat.fill('@codex 核对项目')
@@ -236,7 +239,7 @@ try {
     }
     assert.deepEqual(
       readFileSync(log, 'utf8').toLowerCase().trim().split('\n'),
-      [folder, nested].map((p) => p.toLowerCase()),
+      [folder, nested].map(workspace),
     )
     console.log(
       'PASS packaged first launch and restart, quoted paths, Enter and click each run once in the selected workspace',
