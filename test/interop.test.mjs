@@ -183,6 +183,34 @@ test('off switches restrict imports and injection, with rollback on malformed cl
   assert.doesNotMatch(clean('token=private\napi_key: test\nBearer tokenexample'), /private|test|tokenexample/)
   assert.throws(() => groupConfig({ ...options, scope: 'custom', roots: ['relative'] }, []))
 })
+test('a transient SQLite lock during task maintenance leaves the desktop available', async (t) => {
+  const { home, data } = environment(t)
+  const server = await serve(data, home)
+  try {
+    const app = server.service
+    const original = app.desk.prune
+    const url = new URL(server.url)
+    const probe = () =>
+      fetch(url.origin + '/api/deskStatus', {
+        method: 'POST',
+        body: '{}',
+        headers: { authorization: 'Bearer ' + url.hash.slice(7), 'content-type': 'application/json' },
+      })
+    app.desk.prune = () => {
+      throw Object.assign(Error('locked'), { code: 'ERR_SQLITE_ERROR', errcode: 5 })
+    }
+    await app.scan()
+    assert.match(app.sync.issues.join(''), /下次扫描/)
+    assert.equal((await probe()).status, 503)
+    app.desk.prune = original
+    await app.scan()
+    assert.deepEqual(app.sync.issues, [])
+    assert.equal((await probe()).status, 200)
+  } finally {
+    server.close()
+  }
+})
+
 test('local management APIs require per-launch authorization, origin and host', async (t) => {
   const { home, data } = environment(t)
   const server = await serve(data, home)

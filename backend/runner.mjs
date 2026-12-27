@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { parse } from 'smol-toml'
 import { extraCli } from './extra-cli.mjs'
@@ -58,33 +58,73 @@ const argv = {
 
 function file(path, mode) {
   try {
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return false
     accessSync(path, mode)
-    return statSync(path).isFile()
+    return true
   } catch {
     return false
   }
+}
+
+// Keep the initial scan and the per-send lookup on the same search paths.
+// GUI launchers often inherit an older PATH than the user's terminal.
+function profileDirs(env) {
+  const home = win ? env.USERPROFILE : env.HOME
+  return {
+    home,
+    app: win && (localDir(env.LOCALAPPDATA) ? env.LOCALAPPDATA : home && join(home, 'AppData/Local')),
+    roaming: win && (localDir(env.APPDATA) ? env.APPDATA : home && join(home, 'AppData/Roaming')),
+  }
+}
+
+function localDir(path) {
+  // Ignore empty, drive-relative and network PATH entries. Looking up a
+  // disconnected share synchronously can stall the whole local service.
+  return typeof path === 'string' && (win ? /^[A-Za-z]:[\\/]/.test(path) : /^\/(?!\/)/.test(path))
+}
+
+export function cliDirectories(agent, env, { home, app, roaming } = profileDirs(env)) {
+  const dirs = (env.PATH || env.Path || '').split(delimiter).map((s) => s.trim().replace(/^"(.+)"$/, '$1'))
+  if (localDir(app)) {
+    const fixed = adapters[agent]?.locations?.({ LOCALAPPDATA: app }) ?? []
+    dirs.unshift(...fixed.map((file) => dirname(file)))
+    if (agent === 'codex') dirs.push(join(app, 'Programs/OpenAI/Codex/bin'))
+  }
+  if (localDir(roaming)) dirs.push(join(roaming, 'npm'))
+  if (localDir(home)) {
+    dirs.push(join(home, '.local/bin'))
+    const homeBin =
+      agent === 'opencode' || agent === 'cursor' ? '.' + agent + '/bin' : adapters[agent]?.homeBin
+    if (homeBin) dirs.push(join(home, homeBin))
+    for (const path of ['.bun/bin', '.npm-global/bin', '.cargo/bin']) dirs.push(join(home, path))
+    if (app) dirs.push(join(home, 'scoop/shims'))
+  }
+  if (localDir(app)) dirs.push(join(app, 'Microsoft/WinGet/Links'), join(app, 'Microsoft/WindowsApps'))
+  if (process.platform === 'darwin' && env === process.env) dirs.push('/opt/homebrew/bin', '/usr/local/bin')
+  // Desktop installations can include a namesake GUI executable. Prefer
+  // their actual CLI directory over opening a window and waiting for stdin.
+  function candidate(dir) {
+    if (!localDir(dir)) return false
+    if (!win || (agent !== 'claude' && agent !== 'codex') || basename(dir).toLowerCase() !== agent)
+      return true
+    return !/^(?:Programs|Program Files(?: \(x86\))?|OpenAI)$/i.test(basename(dirname(dir)))
+  }
+  return [...new Set(dirs.filter(candidate))]
+}
+
+export function cliModules(agent) {
+  if (agent === 'codex') return ['node_modules/@openai/codex/bin/codex.js']
+  if (agent === 'claude') return ['node_modules/@anthropic-ai/claude-code/cli.js']
+  return adapters[agent]?.modules || []
 }
 
 // Resolve before changing cwd. Never pass a shell, a bare command, or a .cmd
 // wrapper to spawn. On Windows launch known npm JS entry points with our Node.
 export function findCli(agent, env = process.env) {
   if (!supportsDirectReply(agent)) return null
-  const dirs = (env.PATH || env.Path || '').split(delimiter).map((d) => d.replace(/^"(.+)"$/, '$1'))
-  if (win && env.LOCALAPPDATA && agent === 'codex')
-    dirs.push(join(env.LOCALAPPDATA, 'Programs/OpenAI/Codex/bin'))
-  if (win && env.APPDATA) dirs.push(join(env.APPDATA, 'npm'))
-  const home = win ? env.USERPROFILE : env.HOME
-  if (home) dirs.push(join(home, '.local/bin'))
-  if (home && agent === 'opencode') dirs.push(join(home, '.opencode/bin'))
   const adapter = adapters[agent]
-  if (home && adapter?.homeBin) dirs.push(join(home, adapter.homeBin))
-  if (process.platform === 'darwin' && env === process.env) dirs.push('/opt/homebrew/bin', '/usr/local/bin')
-  if (win && adapter?.locations)
-    for (const path of adapter.locations(env)) {
-      if (isAbsolute(path) && /\.exe$/i.test(path) && file(path, constants.X_OK))
-        return { command: path, args: [] }
-    }
-  for (const dir of new Set(dirs.filter(isAbsolute))) {
+  const modules = win ? cliModules(agent) : []
+  for (const dir of cliDirectories(agent, env)) {
     if (adapter?.resolve) {
       const match = adapter.resolve(dir, env)
       if (match) return match
@@ -94,22 +134,18 @@ export function findCli(agent, env = process.env) {
       const native = join(dir, bin + (win ? '.exe' : ''))
       if (file(native, constants.X_OK)) return { command: native, args: [] }
     }
-    if (!win) continue
-    if (adapter) {
-      for (const module of adapter.modules || []) {
-        const entry = join(dir, module)
-        if (file(entry, constants.R_OK)) return { command: process.execPath, args: [entry] }
-      }
-      continue
+    for (const module of modules) {
+      const entry = join(dir, module)
+      if (file(entry, constants.R_OK)) return { command: process.execPath, args: [entry] }
     }
-    const entry = join(
-      dir,
-      'node_modules',
-      agent === 'codex' ? '@openai/codex/bin/codex.js' : '@anthropic-ai/claude-code/cli.js',
-    )
-    if (file(entry, constants.R_OK)) return { command: process.execPath, args: [entry] }
   }
-  return agent === 'dsh' ? findDshDesktop(env) : null
+  if (agent !== 'dsh' || !win) return null
+  const { app } = profileDirs(env)
+  return findDshDesktop({
+    LOCALAPPDATA: localDir(app) && app,
+    ProgramFiles: localDir(env.ProgramFiles) && env.ProgramFiles,
+    'ProgramFiles(x86)': localDir(env['ProgramFiles(x86)']) && env['ProgramFiles(x86)'],
+  })
 }
 
 // Dropping config is deliberate: clearing mcp_servers with -c still merges
@@ -147,7 +183,7 @@ function codexGuard(cwd, env) {
 
 function failure(detail, agent) {
   if (
-    /not logged in|login required|missing_credential|unauthorized|invalid (?:api key|token)|authentication|please (?:log|sign) in|401\b/i.test(
+    /not logged in|login required|missing[_ ]credentials?|unauthorized|invalid (?:api key|token)|authentication|not authenticated|please (?:log|sign) in|\b401\b/i.test(
       detail,
     )
   ) {
@@ -156,6 +192,14 @@ function failure(detail, agent) {
     return '登录状态不可用，请在对应客户端登录后重试。'
   }
   if (/rate.limit|usage.limit|quota|429\b/i.test(detail)) return '客户端额度不足或请求过于频繁，请稍后重试。'
+  if (
+    /\b(?:unknown model|model[_ ]not[_ ]found|unsupported[_ ]model|model.{0,100}is not supported when using Codex)\b/i.test(
+      detail,
+    )
+  )
+    return agent === 'codex'
+      ? 'Codex CLI 选用的模型不可用，请检查 CLI 版本和账号支持的模型后重试。'
+      : '当前模型不可用，请在对应客户端核对账号支持的模型后重试。'
   if (
     /unexpected argument|unknown (?:option|argument)|unrecognized (?:option|argument)|unknown feature/i.test(
       detail,
@@ -194,7 +238,7 @@ function killTree(child) {
 }
 
 // command and env are internal dependencies for isolated tests, never API input.
-export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent), env = process.env }) {
+export function runCli({ agent, cwd, prompt, onProgress, env = process.env, command = findCli(agent, env) }) {
   const controller = new AbortController()
   let stop = () => controller.abort()
   let launch
@@ -371,7 +415,7 @@ export function runCli({ agent, cwd, prompt, onProgress, command = findCli(agent
       }
       if (line) event(line + decoder.end())
       finished = true
-      if (code !== 0 || failed || !complete || !answer.trim()) return fail(failure(detail))
+      if (code !== 0 || failed || !complete || !answer.trim()) return fail(failure(detail, agent))
       resolve(answer)
     })
     child.stdin.end(input, 'utf8')

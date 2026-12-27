@@ -152,6 +152,50 @@ test('Codex desktop requires an explicit project, reads local turns and leaves S
   assert.deepEqual(issues, [])
 })
 
+test('Codex desktop yields to the UI even when project filters drop a whole scan batch', async (t) => {
+  const { write, read, cwd, issues } = fixture(t)
+  write('.codex/state_5.sqlite', (db) => {
+    db.exec('CREATE TABLE threads(id TEXT,cwd TEXT)')
+    const insert = db.prepare('INSERT INTO threads VALUES (?,?)')
+    insert.run('other', join(cwd, 'other'))
+    insert.run('selected', cwd)
+  })
+  write('.codex/thread_history_1.sqlite', (db) => {
+    db.exec('CREATE TABLE thread_items(thread_id TEXT,created_at_ms INTEGER,item_json TEXT)')
+    const insert = db.prepare('INSERT INTO thread_items VALUES (?,?,?)')
+    db.exec('BEGIN')
+    for (let i = 0; i < 100; i++)
+      insert.run('other', at + i, JSON.stringify({ type: 'agentMessage', text: 'excluded' }))
+    insert.run('selected', at + 100, JSON.stringify({ type: 'agentMessage', text: 'included' }))
+    db.exec('COMMIT')
+  })
+  // Advance a monotonic clock without relying on the machine's I/O speed.
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  let skipped = 0
+  let skippedAtTick
+  const options = {
+    cursors: new Map(),
+    filterCwd(path) {
+      if (path === cwd) return true
+      if (++skipped === 1) {
+        setImmediate(() => (skippedAtTick = skipped))
+        now += 50
+      }
+      return false
+    },
+  }
+  const events = await read('codex', options)
+  assert.equal(skipped, 100)
+  assert.equal(skippedAtTick, 1)
+  assert.deepEqual(
+    events.map((e) => e.text),
+    ['included'],
+  )
+  assert.deepEqual(await read('codex', options), [])
+  assert.deepEqual(issues, [])
+})
+
 test('Claude excludes synthetic messages, tool results, thinking and malformed lines and resumes at a partial UTF-8 line', async (t) => {
   const { write, read, cwd, issues } = fixture(t)
   const msg = (type, content) => ({

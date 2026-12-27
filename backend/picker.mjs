@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
 import { posix, win32 } from 'node:path'
+import { launcher } from './windows.mjs'
 
-// Use the native Windows shell dialog with an editable path and no "new folder" action.
+// Development fallback when the Windows launcher is not packaged.
 // Keep the script constant. Base64 avoids the legacy PowerShell console code page.
 const script = [
   "$ErrorActionPreference = 'Stop'",
@@ -41,6 +42,7 @@ const timedOut = '选择文件夹超时，请重新选择或手动填写项目�
 export function createPicker({
   platform = process.platform,
   root = process.env.SystemRoot,
+  native = launcher,
   run = execFile,
   timeoutMs = 90_000,
 } = {}) {
@@ -51,11 +53,15 @@ export function createPicker({
     const mac = platform === 'darwin'
     if (!mac && platform !== 'win32') throw Error('目录选择器仅支持 Windows 和 macOS，请手动填写项目绝对路径')
     if (current) throw Error('请先完成已打开的目录选择')
-    if (!mac && (!root || !/^[A-Za-z]:[\\/]/.test(root))) throw Error(unavailable)
+    if (!mac && !native && (!root || !/^[A-Za-z]:[\\/]/.test(root))) throw Error(unavailable)
     const exe = mac
       ? '/usr/bin/osascript'
-      : win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    const args = mac ? ['-e', appleScript] : ['-NoProfile', '-STA', '-NonInteractive', '-Command', script]
+      : native || win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const args = mac
+      ? ['-e', appleScript]
+      : native
+        ? ['--pick-folder']
+        : ['-NoProfile', '-STA', '-NonInteractive', '-Command', script]
     const options = {
       cwd: mac ? '/usr/bin' : win32.dirname(exe),
       windowsHide: true,

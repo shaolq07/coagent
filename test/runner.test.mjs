@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
-import { findCli, runCli } from '../backend/runner.mjs'
+import { cliDirectories, findCli, runCli } from '../backend/runner.mjs'
 
 const win = process.platform === 'win32'
 
@@ -60,6 +60,64 @@ test('CLI resolution only uses supported tools and never launches .cmd or .ps1 w
   writeFileSync(native, '', { mode: 0o755 })
   assert.deepEqual(findCli('codex', env), { command: native, args: [] })
 })
+
+test('PATH lookup trims quoted paths and skips relative and network entries', (t) => {
+  const { cwd } = fixture(t)
+  const path = join(cwd, win ? 'codex.exe' : 'codex')
+  writeFileSync(path, '', { mode: 0o755 })
+  const env = { Path: '  "' + cwd + '"  ' }
+  assert.deepEqual(findCli('codex', env), { command: path, args: [] })
+  for (const PATH of ['', '.', 'bin', '//unavailable/share', '\\\\unavailable\\share']) {
+    assert.deepEqual(cliDirectories('codex', { PATH }), [])
+  }
+})
+
+test('Windows namesake desktop apps on PATH do not take precedence over a CLI', { skip: !win }, (t) => {
+  const { env } = fixture(t)
+  const root = join(env.USERPROFILE, 'AppData/Local/Programs')
+  for (const [agent, install] of [
+    ['codex', 'OpenAI/Codex'],
+    ['claude', 'Claude'],
+  ]) {
+    const desktop = join(root, install)
+    mkdirSync(desktop, { recursive: true })
+    writeFileSync(join(desktop, agent + '.exe'), '')
+    const profile = { ...env, PATH: desktop }
+    assert.equal(findCli(agent, profile), null)
+    const cli = agent === 'codex' ? join(desktop, 'bin') : join(env.USERPROFILE, '.local/bin')
+    mkdirSync(cli, { recursive: true })
+    const command = join(cli, agent + '.exe')
+    writeFileSync(command, '')
+    assert.deepEqual(findCli(agent, profile), { command, args: [] })
+  }
+})
+
+test(
+  'Windows runs only the approved npm entry with the supplied profile and no PATH',
+  { skip: !win },
+  async (t) => {
+    const { env, cwd, prompt } = fixture(t)
+    const npm = join(env.USERPROFILE, 'AppData/Roaming/npm')
+    const path = join(npm, 'node_modules/@anthropic-ai/claude-code/cli.js')
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(join(npm, 'claude.cmd'), 'exit 1')
+    writeFileSync(join(npm, 'claude.ps1'), 'exit 1')
+    assert.equal(findCli('claude', env), null)
+    writeFileSync(
+      path,
+      String.raw`
+    process.stdin.setEncoding('utf8')
+    let message = ''
+    process.stdin.on('data', chunk => message += chunk)
+    process.stdin.on('end', () => console.log(JSON.stringify({
+      type: 'result', subtype: 'success', result: message
+    })))
+  `,
+    )
+    assert.deepEqual(findCli('claude', env), { command: process.execPath, args: [path] })
+    assert.equal(await runCli({ agent: 'claude', env, cwd, prompt }).done, prompt)
+  },
+)
 
 test('Codex receives stdin, not arguments, and returns only the final message of a complete read-only turn', async (t) => {
   const f = fixture(t)
@@ -145,6 +203,13 @@ test('errors and incomplete or oversized responses cannot expose diagnostics or 
       String.raw`console.log('{"type":"result","subtype":"error","is_error":true,"result":"401 secret"}')`,
       /登录/,
     ],
+    [
+      'codex',
+      String.raw`console.log('{"type":"turn.failed","error":{"message":"Unknown model: secret"}}')`,
+      /Codex CLI.*模型不可用/,
+    ],
+    ['codex', "console.error('model_not_found secret');process.exitCode=1", /Codex CLI.*模型不可用/],
+    ['claude', "console.error('missing credentials secret');process.exitCode=1", /登录/],
     ['codex', "console.error('quota secret');process.exitCode=1", /额度/],
     ['codex', "process.stdout.write('x'.repeat(9*1024*1024))", /8 MiB/],
   ])

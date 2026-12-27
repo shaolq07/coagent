@@ -212,7 +212,8 @@ export class Desk {
     })
     this.active = { job, stop: task.stop }
     this.jobs.push(job)
-    this.prune()
+    // prepare already pruned. Do not perform another fallible database read
+    // between starting the process and attaching its completion handlers.
     const finish = (state, why) => {
       job.state = state
       job.end = clock()

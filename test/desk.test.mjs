@@ -52,6 +52,21 @@ function fixture(t, settings = {}) {
   }
   return { api, prepare, calls, service, cwd, outside, group }
 }
+test(
+  'on Windows the desk requires a local drive before accessing a workspace',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const { api, cwd } = fixture(t)
+    for (const path of ['//unavailable/share', '\\\\unavailable\\share', cwd.slice(2)]) {
+      assert.throws(() => api('deskPreview', { agent: 'codex', cwd: path }), /本机上存在/)
+    }
+    assert.equal(
+      api('deskPreview', { agent: 'codex', cwd: cwd.replaceAll('\\', '/') }).cwd,
+      cwd.toLowerCase(),
+    )
+  },
+)
+
 test('desk stages references without sending, returns only project context and syncs clean answers', async (t) => {
   const { api, prepare, calls, service } = fixture(t)
   assert.deepEqual(api('deskStatus').available, { claude: true, codex: true })

@@ -20,6 +20,7 @@
 }
 .deskTools {
   gap: 22px;
+  align-items: flex-start;
   margin-top: 28px;
 }
 .deskTools select {
@@ -109,6 +110,15 @@
 .folderRow input {
   flex: 1;
   min-width: 0;
+}
+.folderRow,
+.app .rootPicker {
+  flex-wrap: wrap;
+}
+.folderRow small,
+.app .rootPicker small {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
 }
 .folderRow input {
   width: 100%;
@@ -230,6 +240,20 @@
   overflow-wrap: anywhere;
   margin-top: 10px;
   line-height: 1.7;
+}
+.deskNeedsFolder {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+  color: var(--text);
+  font-size: 13px;
+}
+.deskNeedsFolder button {
+  margin-left: auto;
 }
 .deskContext {
   font-size: 13px;

@@ -22,6 +22,9 @@ const canonical = (path) => (process.platform === 'win32' ? path.toLowerCase() :
 export function directory(path) {
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0') || path.startsWith('\\\\'))
     return ''
+  // Windows also treats //host/share and paths without a drive as absolute.
+  // Never probe a network share or resolve against the launcher's drive.
+  if (process.platform === 'win32' && !/^[A-Za-z]:[\\/]/.test(path)) return ''
   try {
     return canonical(realpathSync.native(path))
   } catch {

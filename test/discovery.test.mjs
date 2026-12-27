@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { discover, installed } from '../backend/registry.mjs'
+import { findCli } from '../backend/runner.mjs'
 import { Service } from '../backend/service.mjs'
 
 function fixture(t) {
@@ -149,6 +150,37 @@ test('all 22 presets can be recognized from local installation evidence without 
     for (const id of Object.keys(items)) expected[id] = kind
   assert.deepEqual(detected(home), expected)
 })
+
+test(
+  'Windows discovery and direct replies agree on installs absent from the GUI PATH',
+  { skip: process.platform !== 'win32' },
+  (t) => {
+    const { home } = fixture(t)
+    const env = { USERPROFILE: home, PATH: '' }
+    for (const [agent, rel] of [
+      ['codex', 'AppData/Local/Microsoft/WinGet/Links/codex.exe'],
+      ['claude', '.bun/bin/claude.exe'],
+      ['qoder', 'scoop/shims/qoder.exe'],
+      ['antigravity', 'AppData/Local/agy/bin/agy.exe'],
+      ['kimi', '.cargo/bin/kimi.exe'],
+      ['vibe', '.npm-global/bin/vibe.exe'],
+    ]) {
+      const command = write(home, rel)
+      assert.equal(discover(home).get(agent), 'cli')
+      assert.deepEqual(findCli(agent, env), { command, args: [] })
+    }
+    for (const [agent, rel] of [
+      ['codex', '@openai/codex/bin/codex.js'],
+      ['claude', '@anthropic-ai/claude-code/cli.js'],
+      ['gemini', '@google/gemini-cli/dist/index.js'],
+    ]) {
+      const npm = join(home, agent)
+      const entry = write(npm, 'AppData/Roaming/npm/node_modules/' + rel)
+      assert.equal(discover(npm).get(agent), 'cli')
+      assert.deepEqual(findCli(agent, { USERPROFILE: npm }), { command: process.execPath, args: [entry] })
+    }
+  },
+)
 
 test('ignore lookalikes and resolve competing markers in CLI, desktop, extension, profile order', (t) => {
   const { home } = fixture(t)

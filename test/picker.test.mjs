@@ -40,6 +40,21 @@ test('folder picker uses fixed system PowerShell arguments and preserves Unicode
   assert.equal(await cancelled, '')
 })
 
+test('Windows packages use the bundled native picker, without looking up PowerShell', async () => {
+  const native = 'D:\\应用 程序\\CoAgent.exe'
+  const { pickFolder, calls } = fixture({ native, root: '' })
+  const picked = pickFolder()
+  assert.equal(calls[0].exe, native)
+  assert.deepEqual(calls[0].args, ['--pick-folder'])
+  assert.equal(calls[0].options.cwd, 'D:\\应用 程序')
+  assert.ok(!calls[0].options.shell)
+  calls[0].finish(null, encode('D:\\测试 项目'))
+  assert.equal(await picked, 'D:\\测试 项目')
+  const cancelled = pickFolder()
+  calls[1].finish(null, '')
+  assert.equal(await cancelled, '')
+})
+
 test('folder picker permits one request and closes only its owned process on shutdown', async () => {
   const { pickFolder, closePicker, calls } = fixture()
   closePicker()

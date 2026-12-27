@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { constants, createZstdDecompress, zstdDecompressSync } from 'node:zlib'
 
 const MAX_ROW = 2 * 1024 * 1024
+const DB_SLICE_MS = 12
 const ZSTD = { params: { [constants.ZSTD_d_windowLogMax]: 27 } }
 
 export function historyRoots(agent, home = homedir()) {
@@ -406,7 +407,15 @@ async function* changedRows(path, sql, options) {
   const since = resume ? Math.max(options.since, old.at) : options.since
   let at = since
   const seen = new Set()
+  // The service yields after batches of accepted messages. Other projects
+  // and tool events can fill a whole database without producing such a batch.
+  // Pause this read-only iterator outside the service's write transactions.
+  let deadline = performance.now() + DB_SLICE_MS
   for (const row of query(path, sql, [since, MAX_ROW], options)) {
+    if (performance.now() >= deadline) {
+      await new Promise(setImmediate)
+      deadline = performance.now() + DB_SLICE_MS
+    }
     if (typeof row.session !== 'string' || !Number.isFinite(row.at)) continue
     if (row.at > at) {
       at = row.at

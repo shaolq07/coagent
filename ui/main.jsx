@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { FlowField, Wires, useReducedMotion, tap } from './Motion'
 import { Aurora } from './Aurora'
 import { WorkspaceFrame } from './WorkspaceFrame'
-import { Desk, FolderButton } from './Desk'
+import { Desk, FolderButton, folderPath } from './Desk'
 import { summary } from './Markdown'
 import { Reply, FileWindow } from './FileView'
 import ContextView, { sourceNames } from './ContextView'
@@ -102,27 +102,54 @@ if (token) {
   sessionStorage.keyCoagent = token
   history.replaceState(null, '', '/')
 }
+const probes = new Set(['state', 'deskStatus', 'deskPreview', 'deskList', 'deskHistory', 'deskSessions'])
+const offline = '暂时无法连接本机服务。若持续无法连接，请从托盘或启动程序重新打开 CoAgent。'
 async function api(action, p = {}, signal) {
-  // Only time out reads. An interrupted write might already have started a task.
-  if (!signal && ['deskStatus', 'deskPreview', 'deskList'].includes(action)) {
-    signal = AbortSignal.timeout(15_000)
-  }
+  const read = probes.has(action)
+  // The picker has its own 90 s server deadline. Keep an independent browser
+  // deadline in case the local service stalls while the dialog is open.
+  const ms = read ? 15_000 : action === 'chooseFolder' ? 95_000 : action === 'deskStart' ? 30_000 : 0
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  if (signal?.aborted) cancel()
+  else signal?.addEventListener('abort', cancel, { once: true })
+  const timer = ms && setTimeout(() => controller.abort(), ms)
+  let r, d
   try {
-    const r = await fetch('/api/' + action, {
+    r = await fetch('/api/' + action, {
       method: 'POST',
-      signal,
+      signal: controller.signal,
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify(p),
     })
-    const d = await r.json()
-    if (!r.ok) throw Error(d.error || '此窗口未获授权，请从托盘重新打开 CoAgent。')
-    return d
+    d = await r.json()
   } catch (e) {
-    if (signal?.reason?.name === 'TimeoutError') {
-      throw Error(action === 'deskList' ? '读取任务状态超时，正在重试。' : '本机服务响应超时，请重新检查。')
-    }
-    throw e
+    if (signal?.aborted) throw e
+    // A lost acknowledgement may mean the job already exists. Never replay it.
+    if (action === 'deskStart') throw Error('未收到发送确认。请先查看任务记录，避免重复发送。')
+    const timeout = controller.signal.aborted
+    const message = timeout
+      ? action === 'chooseFolder'
+        ? '目录选择超时，请粘贴本机路径或重新选择。'
+        : '本机服务响应超时。'
+      : e instanceof TypeError || e instanceof SyntaxError
+        ? offline
+        : e.message
+    throw Object.assign(Error(message), { retryable: read })
+  } finally {
+    if (timer) clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
   }
+  if (!r.ok) {
+    const message =
+      r.status === 403
+        ? '此窗口的连接已失效，请从托盘或启动程序重新打开 CoAgent。'
+        : r.status === 413
+          ? '请求内容过长，请缩短后重试。'
+          : d.error || offline
+    throw Object.assign(Error(message), { status: r.status, retryable: read && r.status >= 500 })
+  }
+  return d
 }
 const time = (n) => (n ? new Date(n).toLocaleString('zh-CN', { hour12: false }) : '尚无记录')
 const groupOf = (data, a) => data.groups.find((g) => g.members.includes(a))
@@ -224,6 +251,7 @@ function App() {
     [busy, lock] = useState(false)
   const [modal, show] = useState(),
     [error, fail] = useState(''),
+    [connectionError, setConnectionError] = useState(''),
     [message, say] = useState(''),
     [nav, toggleNav] = useState(false)
   const timer = useRef(),
@@ -238,14 +266,21 @@ function App() {
   }
   const refresh = async () => {
     const n = ++serial.current
-    const d = await api('state')
+    let d
+    try {
+      d = await api('state')
+    } catch (e) {
+      if (n > applied.current) setConnectionError(e.message)
+      throw e
+    }
     // A scheduled poll may start during save. Apply its predecessor until
     // the newer response actually arrives, so Desk opens the saved group.
     if (n > applied.current) {
       applied.current = n
+      setConnectionError('')
       put(d)
       setDraft((old) => {
-        if (!old) return d.groups[0] || blank(d)
+        if (!old) return d.groups.find((g) => !g.paused) || d.groups[0] || blank(d)
         // A new, unsaved candidate can disappear after a rescan or catalog refresh.
         const members = old.members.filter((id) => d.clients.some((c) => c.id === id))
         return members.length === old.members.length ? old : { ...old, members }
@@ -253,10 +288,32 @@ function App() {
     }
     return d
   }
+  // Schedule the next read after the previous one settles. Stacked polls
+  // could otherwise occupy all loopback connections while starting up.
+  const probing = useRef(false)
+  const probe = async () => {
+    if (probing.current) return
+    probing.current = true
+    try {
+      await refresh()
+    } catch {
+      // refresh reports the connection separately from action errors.
+    } finally {
+      probing.current = false
+    }
+  }
   useEffect(() => {
-    refresh().catch((e) => fail(e.message))
-    const i = setInterval(() => refresh().catch(() => fail('本地服务已断开。请从托盘重新打开。')), 4500)
-    return () => clearInterval(i)
+    let live = true,
+      timer
+    const poll = async () => {
+      await probe()
+      if (live) timer = setTimeout(poll, 4500)
+    }
+    void poll()
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
   }, [])
   useEffect(() => {
     const key = (e) => {
@@ -313,8 +370,8 @@ function App() {
     return (
       <div className="center">
         <Logo size={44} />
-        {error || '正在连接本机服务…'}
-        {error && <button onClick={() => location.reload()}>重试</button>}
+        {connectionError || '正在连接本机服务…'}
+        {connectionError && <button onClick={probe}>重新连接</button>}
       </div>
     )
   const active = data.groups.find((g) => g.id === draft.id)
@@ -683,14 +740,20 @@ function App() {
             使用指南
           </button>
           <div className="local">
-            <span className="dot on" />
-            <span>本机服务运行中</span>
-            <small>v0.5.1</small>
+            <span className={connectionError ? 'dot' : 'dot on'} />
+            <span>{connectionError ? '正在重连本机服务' : '本机服务运行中'}</span>
+            <small>v0.5.2</small>
           </div>
         </div>
       </aside>
       <WorkspaceFrame key={page} active={page === 'network'} field={field}>
         <div className="content">
+          {connectionError && (
+            <div className="notice bad" role="alert">
+              {connectionError}
+              <button onClick={probe}>重新连接</button>
+            </div>
+          )}
           {error && (
             <div className="notice bad" role="alert">
               {error}
@@ -1027,11 +1090,12 @@ function Builder({
                 rows={Math.min(4, Math.max(1, draft.roots.length))}
                 value={rootText(draft)}
                 placeholder="项目文件夹路径，每行一个"
-                onChange={(e) => change({ roots: e.target.value.split('\n') })}
+                onChange={(e) => change({ roots: e.target.value.split('\n').map(folderPath) })}
               />
               {d.picker && (
                 <div className="rootPicker">
                   <FolderButton
+                    key={JSON.stringify([draft.id, draft.roots])}
                     api={api}
                     label="添加目录"
                     onPick={(path) => change({ roots: [...new Set([...draft.roots.filter(Boolean), path])] })}
@@ -1384,11 +1448,11 @@ function Health({ d, run, show, refresh, removeClient }) {
             list="paths"
             placeholder="选择已有项目，或输入本机绝对路径"
             value={path}
-            onChange={(e) => set(e.target.value)}
+            onChange={(e) => set(folderPath(e.target.value))}
           />
           {d.picker && (
             <div className="rootPicker">
-              <FolderButton api={api} onPick={set} />
+              <FolderButton key={path} api={api} onPick={set} />
             </div>
           )}
         </label>

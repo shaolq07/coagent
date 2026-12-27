@@ -76,6 +76,9 @@ export async function serve(data, home) {
         send(200, await readFile(join(dist, file)), types[extname(file)])
       }
     } catch (e) {
+      if (res.destroyed) return
+      if (e.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(e.errcode & 255))
+        return send(503, JSON.stringify({ error: '本机数据库正在使用中，请稍后重试。' }))
       send(
         400,
         JSON.stringify({ error: e.code === 'ENOENT' ? '找不到文件，请检查安装位置或重新构建。' : e.message }),
@@ -86,7 +89,6 @@ export async function serve(data, home) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   origin = 'http://127.0.0.1:' + server.address().port
   const timer = setInterval(() => {
-    service.desk.prune()
     if (!service.sync.running) void service.scan()
   }, 45000)
   void service.scan()

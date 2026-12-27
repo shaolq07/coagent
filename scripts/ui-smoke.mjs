@@ -50,6 +50,16 @@ try {
   page.setDefaultTimeout(12000)
   const pickerURL = '**/api/chooseFolder'
   await page.route(pickerURL, (route) => route.fulfill({ json: { path: project } }))
+  await page.addInitScript(() => {
+    if (sessionStorage.bootChecked) return
+    sessionStorage.bootChecked = '1'
+    const original = window.fetch
+    window.fetch = (...args) => {
+      if (args[0] !== '/api/state') return original(...args)
+      window.fetch = original
+      return Promise.reject(new TypeError('Failed to fetch'))
+    }
+  })
   await page.goto(api.url)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const folder = page.getByLabel('协作项目目录')
@@ -99,7 +109,10 @@ try {
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({ path: join(output, name + '.png'), fullPage: true })
   }
+  await button('重新连接').waitFor()
   await button('建立互联').waitFor()
+  await page.getByText('本机服务运行中').waitFor()
+  assert.equal(await button('重新连接').count(), 0)
   await page.setViewportSize({ width: 1440, height: 900 })
   await button('切换到深色').click()
   await page.locator('.app.night').waitFor()
@@ -205,19 +218,31 @@ try {
     }
   })
   await button('协作台').click()
-  await page.getByText('首次检测超时').waitFor()
+  await page.getByText(/首次检测超时/).waitFor()
   await folder.fill('')
   await chat.fill('梳理项目当前进展')
-  await page.locator('.recipientRow').getByRole('button', { name: '重新检测' }).click()
+  // No manual retry: the status probe must recover on its own.
   await page.getByLabel('回复方式', { exact: true }).waitFor()
   await chat.press('Enter')
   await page.getByText(/请先选择项目文件夹/).waitFor()
+  assert.ok(await folder.evaluate((input) => input === document.activeElement))
   assert.equal(tasks.length, 0)
   await interruptPicker(() => button('取消选择').click())
   assert.equal(await folder.inputValue(), '')
   assert.equal(await chat.inputValue(), '梳理项目当前进展')
+  await page.evaluate(() => {
+    const original = window.fetch
+    window.fetch = (...args) => {
+      if (args[0] !== '/api/deskPreview') return original(...args)
+      window.fetch = original
+      return Promise.resolve(Response.json({ error: '工作区暂时不可用' }, { status: 503 }))
+    }
+  })
   await button('选择文件夹').click()
+  await page.getByText(/工作区暂时不可用/).waitFor()
+  assert.ok(await button('发送给 Codex').isDisabled())
   await readyToSend('Codex')
+  assert.equal(tasks.length, 0)
   assert.equal(await folder.inputValue(), project)
   assert.equal(await chat.inputValue(), '梳理项目当前进展')
   assert.equal(await page.getByLabel('附带同组记忆').isChecked(), false)
@@ -542,7 +567,8 @@ try {
   await chat.fill('另一个目录的草稿')
   await folder.fill(project)
   assert.equal(await chat.inputValue(), '项目草稿')
-  await folder.fill(alternate)
+  await folder.fill('"' + alternate + '"')
+  assert.equal(await folder.inputValue(), alternate)
   assert.equal(await chat.inputValue(), '另一个目录的草稿')
   await folder.fill('')
   await chat.fill('手动输入目录前的草稿')

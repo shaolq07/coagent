@@ -14,7 +14,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("CoAgent")]
 [assembly: AssemblyProduct("CoAgent")]
-[assembly: AssemblyVersion("0.5.1.0")]
+[assembly: AssemblyVersion("0.5.2.0")]
 
 internal sealed class Tray : ApplicationContext
 {
@@ -35,6 +35,19 @@ internal sealed class Tray : ApplicationContext
     [STAThread]
     private static void Main(string[] args)
     {
+        // A short-lived helper owns the dialog. Aborting it must never close
+        // the tray or leave a disabled browser window in another process.
+        if (args.Length == 1 && args[0] == "--pick-folder")
+        {
+            try
+            {
+                Application.EnableVisualStyles();
+                string path = PickFolder();
+                if (path != null) Console.Write(Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(path)));
+            }
+            catch { Environment.ExitCode = 1; }
+            return;
+        }
         // Packaged hooks call this before the single-instance UI check. Never
         // put key material in process arguments, environment variables or logs.
         if (args.Length == 1 && (args[0] == "--vault-seal" || args[0] == "--vault-open"))
@@ -55,20 +68,116 @@ internal sealed class Tray : ApplicationContext
             return;
         }
         bool background = Array.IndexOf(args, "--background") >= 0;
-        // A single auto-reset event is both the per-session lock and the wakeup
-        // channel. A second launch never needs the server URL or token.
+        // Keep the legacy per-session lock so upgrades never start two services.
+        // Only the owner publishes its version. An older, unmarked tray must
+        // not silently handle a launch of a freshly downloaded copy.
         bool owner;
         string name = @"Local\CoAgent.Open." + WindowsIdentity.GetCurrent().User.Value;
+        Version version = Assembly.GetExecutingAssembly().GetName().Version;
+        string marker = name + ".Version." + version;
         using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, name, out owner))
         {
-            if (!owner)
+            if (owner)
             {
-                if (!background) signal.Set();
+                using (var running = new EventWaitHandle(false, EventResetMode.ManualReset, marker))
+                {
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    using (var context = new Tray(signal, !background)) Application.Run(context);
+                }
                 return;
             }
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            using (var context = new Tray(signal, !background)) Application.Run(context);
+            if (background) return;
+            EventWaitHandle current;
+            if (EventWaitHandle.TryOpenExisting(marker, out current))
+            {
+                using (current) signal.Set();
+                return;
+            }
+        }
+        // Release our handle before showing the warning so the old tray can
+        // exit and a retry can take ownership even while this message is open.
+        MessageBox.Show("另一个版本的 CoAgent 仍在后台运行，尚未启动 v" + version.ToString(3) +
+            "。\n\n请先保存草稿和临时对话，等待任务完成。然后右键单击系统托盘中的 CoAgent 图标，" +
+            "选择“退出并停止服务”，再打开此版本。", "CoAgent · 切换版本",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    // shobjidl_core.h, in COM vtable order through the last method we need.
+    [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+    private class FileOpenDialog { }
+
+    [ComImport, Guid("D57C7288-D4AD-4768-BE02-9D969532D960"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IFileOpenDialog
+    {
+        [PreserveSig] int Show(IntPtr owner);
+        void SetFileTypes(uint count, IntPtr filters);
+        void SetFileTypeIndex(uint index);
+        void GetFileTypeIndex(out uint index);
+        void Advise(IntPtr events, out uint cookie);
+        void Unadvise(uint cookie);
+        void SetOptions(uint options);
+        void GetOptions(out uint options);
+        void SetDefaultFolder(IShellItem folder);
+        void SetFolder(IShellItem folder);
+        void GetFolder(out IShellItem folder);
+        void GetCurrentSelection(out IShellItem item);
+        void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+        void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
+        void GetResult(out IShellItem item);
+    }
+
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItem
+    {
+        void BindToHandler(IntPtr context, ref Guid handler, ref Guid iid, out IntPtr result);
+        void GetParent(out IShellItem parent);
+        void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name);
+    }
+
+    private static string PickFolder()
+    {
+        const uint FOS_NOCHANGEDIR = 0x8, FOS_PICKFOLDERS = 0x20, FOS_FORCEFILESYSTEM = 0x40,
+            FOS_PATHMUSTEXIST = 0x800, FOS_DONTADDTORECENT = 0x02000000;
+        const uint SIGDN_FILESYSPATH = 0x80058000;
+        const int cancelled = unchecked((int)0x800704C7); // HRESULT_FROM_WIN32(ERROR_CANCELLED)
+        const string title = "CoAgent · 选择项目根目录";
+        var dialog = (IFileOpenDialog)new FileOpenDialog();
+        IShellItem item = null;
+        try
+        {
+            uint options;
+            dialog.GetOptions(out options);
+            dialog.SetOptions(options | FOS_NOCHANGEDIR | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+                FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT);
+            dialog.SetTitle(title);
+            var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+            using (var owner = new Form {
+                Text = title, FormBorderStyle = FormBorderStyle.None, Size = new Size(1, 1),
+                StartPosition = FormStartPosition.Manual, Opacity = 0, TopMost = true,
+                Location = new Point(screen.Left + screen.Width / 2, screen.Top + screen.Height / 2)
+            })
+            {
+                owner.Show();
+                owner.Activate();
+                SetForegroundWindow(owner.Handle);
+                int result = dialog.Show(owner.Handle);
+                if (result == cancelled) return null;
+                Marshal.ThrowExceptionForHR(result);
+            }
+            dialog.GetResult(out item);
+            string path;
+            item.GetDisplayName(SIGDN_FILESYSPATH, out path);
+            if (String.IsNullOrEmpty(path)) throw new InvalidDataException();
+            return path;
+        }
+        finally
+        {
+            if (item != null) Marshal.ReleaseComObject(item);
+            Marshal.ReleaseComObject(dialog);
         }
     }
 

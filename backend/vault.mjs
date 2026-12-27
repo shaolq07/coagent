@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto'
 import { constants, closeSync, fstatSync, fsyncSync, openSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { launcher } from './windows.mjs'
 
 // Each encrypted field is a SQLite BLOB: random 96-bit nonce, ciphertext and
 // 128-bit authentication tag. Bind each field to its role and routing metadata.
@@ -32,17 +33,11 @@ function pipe(command, args, input = '') {
 }
 
 function dpapi(input, protect) {
-  // Only the packaged entry point next to its own Node runtime uses the tray.
-  // A source checkout must never run an executable from a project or data dir.
-  const root = dirname(import.meta.dirname)
-  const packaged =
-    import.meta.filename === join(root, 'backend', 'main.mjs') &&
-    process.execPath.toLowerCase() === join(root, 'node.exe').toLowerCase()
   // One line per invocation. A hook or MCP host may keep inherited pipe
   // handles open, so the helper must not require EOF to process a request.
   const data = input.toString('base64') + '\n'
-  const result = packaged
-    ? pipe(join(root, 'CoAgent.exe'), [protect ? '--vault-seal' : '--vault-open'], data)
+  const result = launcher
+    ? pipe(launcher, [protect ? '--vault-seal' : '--vault-open'], data)
     : pipe(
         join(
           process.env.SystemRoot || 'C:\\Windows',

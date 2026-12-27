@@ -191,6 +191,56 @@ try {
       assert(!existsSync(join(pair.HOME, '.cursor/hooks.json')))
     })
     console.log('PASS exactly two detected clients preselected, nothing configured until confirmation')
+    // Exercise the packaged browser, local server, CLI discovery and child
+    // process together, with no developer PATH or real account credentials.
+    const desk = environment('协作台 新用户')
+    const folder = create(join(desk.HOME, '中文 项目'))
+    const nested = create(join(folder, '子目录'))
+    const log = join(desk.HOME, 'launches.txt')
+    write(join(desk.HOME, '.local/bin/claude.exe'))
+    write(
+      join(desk.HOME, '.npm-global/bin/node_modules/@openai/codex/bin/codex.js'),
+      `const fs = require('node:fs')
+       const input = fs.readFileSync(0, 'utf8')
+       fs.appendFileSync(${JSON.stringify(log)}, process.cwd() + '\\n')
+       if (!input.includes('核对项目')) process.exit(1)
+       console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'已收到项目提问'}}))
+       console.log(JSON.stringify({type:'turn.completed'}))`,
+    )
+    for (const first of [true, false]) {
+      await desktop(desk, async (api, page) => {
+        const button = (name) => page.getByRole('button', { name, exact: true })
+        if (first) {
+          const roots = page.getByRole('textbox', { name: '指定目录' })
+          await roots.fill('"' + folder + '"')
+          assert.equal(await roots.inputValue(), folder)
+        }
+        await button('协作台').click()
+        if (first) await button('保存并进入协作台').click()
+        const field = page.getByLabel('协作项目目录')
+        await field.waitFor()
+        assert.equal((await field.inputValue()).toLowerCase(), folder.toLowerCase())
+        if (!first) await field.fill('"' + nested + '"')
+        const chat = page.getByLabel('协作任务')
+        await chat.fill('@codex 核对项目')
+        await button('发送给 Codex').and(page.locator(':enabled')).waitFor()
+        if (first) await chat.press('Enter')
+        else await button('发送给 Codex').click()
+        await page.locator('.taskAnswer').filter({ hasText: '已收到项目提问' }).waitFor({ timeout: 12000 })
+        const { jobs } = await api('deskList')
+        assert.equal(jobs.length, 1)
+        assert.equal(jobs[0].state, 'done')
+        assert.equal(jobs[0].channel, 'direct')
+        assert.equal(await chat.inputValue(), '')
+      })
+    }
+    assert.deepEqual(
+      readFileSync(log, 'utf8').toLowerCase().trim().split('\n'),
+      [folder, nested].map((p) => p.toLowerCase()),
+    )
+    console.log(
+      'PASS packaged first launch and restart, quoted paths, Enter and click each run once in the selected workspace',
+    )
   }
   const env = environment('已装 工具')
   const home = env.HOME

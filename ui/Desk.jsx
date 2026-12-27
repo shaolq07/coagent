@@ -18,6 +18,35 @@ import { Reply } from './FileView'
 
 import { mention, matching } from './mentions.mjs'
 const examples = ['梳理这个项目目前的进度和下一步', '复核最近的改动，指出需要补测的地方']
+
+// Retry only transient failures of read-only checks, never a task submission.
+// Leaving the desk or changing projects invalidates both the timer and the result.
+function checkWithRetry(read, success, failure, delay = 0) {
+  const controller = new AbortController()
+  const { signal } = controller
+  let backoff = 2000
+  let timer
+  const check = async () => {
+    try {
+      const result = await read(signal)
+      if (!signal.aborted) success(result)
+    } catch (e) {
+      if (signal.aborted) return
+      failure(e)
+      if (e.retryable) {
+        timer = setTimeout(check, backoff)
+        backoff = Math.min(20000, backoff * 2)
+      }
+    }
+  }
+  if (delay) timer = setTimeout(check, delay)
+  else void check()
+  return () => {
+    controller.abort()
+    clearTimeout(timer)
+  }
+}
+
 export function FolderButton({ api, onPick, label = '选择文件夹', disabled = false }) {
   const [pending, setPending] = useState(false)
   const [error, fail] = useState('')
@@ -56,6 +85,7 @@ export function FolderButton({ api, onPick, label = '选择文件夹', disabled 
         {pending ? <X /> : <FolderOpen />}
         {pending ? '取消选择' : label}
       </button>
+      {pending && <small role="status">若未弹出窗口，可取消选择后直接粘贴目录。</small>}
       {error && <small role="alert">{error}</small>}
     </>
   )
@@ -66,6 +96,8 @@ const empty = () => ({ question: '', replyTo: '', ...withoutMemory })
 const draftKey = (gid, path) => JSON.stringify([gid, path.trim()])
 const queued = (job) => job.state === 'queued' || job.state === 'delivered'
 const mainFolder = (g) => (g?.roots.length === 1 ? g.roots[0] : '')
+// Windows Explorer's “Copy as path” includes a pair of quotes.
+export const folderPath = (value) => value.replace(/^\s*"([^"]+)"\s*$/, '$1')
 const promptOnly = new Set(['copilot', 'kiro', 'codebuddy', 'devin', 'openhands'])
 const channelName = (available) => (available ? '直接回复' : '客户端转交')
 const directHint = {
@@ -233,26 +265,30 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   const [group, setGroup] = useState(initial?.id)
   const g = d.groups.find((item) => item.id === group)
   const members = (g?.members || []).map((id) => d.clients.find((c) => c.id === id)).filter(Boolean)
-  const [agent, setAgent] = useState(() =>
-    initial?.members.includes(cache.agent) ? cache.agent : initial?.members[0],
-  )
-  const client = members.find((c) => c.id === agent)
   const [cwd, setCwd] = useState(() => cache.locations.get(group) ?? mainFolder(g))
   const [form, update] = useState(() => cache.drafts.get(draftKey(group, cwd)) || empty())
+  const [agent, setAgent] = useState(() => {
+    const target = form.agent || cache.agent
+    return initial?.members.includes(target) ? target : initial?.members[0]
+  })
+  const client = members.find((c) => c.id === agent)
   const { question, memory, replyTo, resume } = form
   const [info, setInfo] = useState(null)
-  const [statusError, setStatusError] = useState('')
+  const [statusError, setStatusError] = useState(null)
   const [jobs, setJobs] = useState([])
   const [raw, setRaw] = useState('')
   const [preview, setPreview] = useState(null)
   const [error, fail] = useState('')
-  const [issue, setIssue] = useState('')
+  const [issue, setIssue] = useState(null)
   const [pollError, setPollError] = useState('')
-  const [pending, sending] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [post, setPost] = useState(() => cache.posting)
+  const pending = checking || !!post
   const [revision, bump] = useState(0)
   const [pick, setPick] = useState(false)
   const [index, highlight] = useState(0)
   const questionRef = useRef()
+  const folderRef = useRef()
   const serial = useRef(0)
   const applied = useRef(0)
   const submission = useRef(null)
@@ -302,6 +338,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
   }
   const frequent = !!(active || d.running || jobs.some(queued) || pollError)
   const activity = jobs.map((j) => j.id + j.state).join(',')
+  const roster = JSON.stringify(d.groups.map((item) => item.members))
   useEffect(() => {
     cache.group = group
     cache.agent = agent
@@ -318,21 +355,22 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     [key],
   )
   useEffect(() => {
-    let live = true
-    setStatusError('')
-    api('deskStatus')
-      .then((s) => {
-        if (live) setInfo(s)
-      })
-      .catch((e) => {
-        if (live) setStatusError(e.message)
-      })
+    setStatusError(null)
+    setInfo(null)
+    const stopCheck = checkWithRetry(
+      (signal) => api('deskStatus', {}, signal),
+      (s) => {
+        setStatusError(null)
+        setInfo(s)
+      },
+      setStatusError,
+    )
     void poll()
     return () => {
-      live = false
+      stopCheck()
       applied.current = serial.current
     }
-  }, [revision])
+  }, [revision, roster])
   useEffect(() => {
     let live = true
     let t
@@ -349,28 +387,41 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     if (jobs.length && !active) refresh().catch(() => {})
   }, [activity])
   useEffect(() => {
-    let live = true
-    setIssue('')
-    if (!cwd.trim() || !ready) return
-    const t = setTimeout(
-      () =>
-        api('deskPreview', previewInput)
-          .then((p) => {
-            if (live) setPreview({ ...p, key, location })
-          })
-          .catch((e) => {
-            if (live) {
-              setPreview((old) => (old?.location === location ? { location, project: old.project } : null))
-              setIssue(e.message)
-            }
-          }),
+    setIssue(null)
+    if (!cwd.trim() || !ready || pending) return
+    return checkWithRetry(
+      (signal) => api('deskPreview', previewInput, signal),
+      (p) => {
+        setIssue(null)
+        setPreview({ ...p, key, location })
+      },
+      (e) => {
+        setPreview((old) => (old?.location === location ? { location, project: old.project } : null))
+        setIssue(e)
+      },
       180,
     )
+  }, [key, revision, activity, d.total, pending])
+  // Navigation can interrupt a preview, but cannot retract a submitted task.
+  // A remounted desk observes the same acknowledgement instead of posting twice.
+  useEffect(() => {
+    if (!post) return
+    let live = true
+    post.result.then(async (message) => {
+      if (!live) return
+      if (message) {
+        fail(message)
+        bump((v) => v + 1)
+      } else {
+        if (post.draft === draftKey(group, cwd)) update({ ...empty(), forward: form.forward })
+        await poll()
+      }
+      if (live) setPost(null)
+    })
     return () => {
       live = false
-      clearTimeout(t)
     }
-  }, [key, revision, activity, d.total])
+  }, [post])
   useEffect(() => {
     if (menu) document.getElementById('recipient-' + index)?.scrollIntoView({ block: 'nearest' })
   }, [menu, index])
@@ -413,10 +464,19 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
     fail('')
   }
   async function send() {
-    if (!valid || submission.current) return
+    if (submission.current || cache.posting || locked || !ready || !question.trim() || token) return
+    if (!cwd.trim()) {
+      folderRef.current?.focus()
+      return
+    }
+    if (!info && !statusError) {
+      toast('正在检查本机客户端，检测完成后请再按 Enter 发送。')
+      return
+    }
+    if (!valid) return
     const attempt = {}
     submission.current = attempt
-    sending(true)
+    setChecking(true)
     fail('')
     try {
       // Enter can arrive during the preview debounce. Validate that exact
@@ -424,7 +484,8 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
       const checked = current || (await api('deskPreview', previewInput))
       if (submission.current !== attempt) return
       if (!current) setPreview({ ...checked, key, location })
-      await api('deskStart', {
+      const draft = draftKey(group, cwd)
+      const result = api('deskStart', {
         agent,
         channel: direct ? 'direct' : 'inbox',
         cwd: cwd.trim(),
@@ -436,16 +497,20 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
         replyTo,
         question,
       })
-      cache.drafts.delete(draftKey(group, cwd))
-      update({ ...empty(), forward: form.forward })
-      await poll()
-      if (!direct) toast('已转交给 ' + client.name + '，等待客户端接收')
+        .then(() => {
+          cache.drafts.delete(draft)
+          if (!direct) toast('已转交给 ' + client.name + '，等待客户端接收')
+        })
+        .catch((e) => e.message || '未收到发送确认，请先查看任务记录。')
+        .finally(() => delete cache.posting)
+      cache.posting = { draft, result }
+      setPost(cache.posting)
     } catch (e) {
       fail(e.message)
       bump((v) => v + 1)
     } finally {
       if (submission.current === attempt) submission.current = null
-      sending(false)
+      setChecking(false)
     }
   }
   const stop = async (job) => {
@@ -560,11 +625,12 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
         </select>
         <div className="folderRow">
           <input
+            ref={folderRef}
             list="desk-projects"
             aria-label="协作项目目录"
             value={cwd}
             disabled={locked}
-            onChange={(e) => switchProject(g, e.target.value, true)}
+            onChange={(e) => switchProject(g, folderPath(e.target.value), true)}
             onBlur={() => {
               // An intermediate path such as D:\ may already be valid while typing.
               if (form.unbound && cwd.trim()) {
@@ -589,7 +655,7 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
           )}
         </div>
       </div>
-      {!cwd && paths.length > 0 && (
+      {!cwd.trim() && paths.length > 0 && (
         <div className="recents">
           <small>最近项目</small>
           {paths.slice(0, 4).map((p) => (
@@ -650,7 +716,10 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
               <option value="inbox">客户端转交</option>
             </select>
           ) : (
-            <small>{info ? channelName(false) : statusError || '正在检查本机客户端'}</small>
+            <small role="status">
+              {info ? channelName(false) : statusError?.message || '正在检查本机客户端…'}
+              {statusError?.retryable && <span> 正在自动重试。</span>}
+            </small>
           )}
           {!available && (info || statusError) && (
             <button
@@ -721,6 +790,9 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
             composing.current = false
             typeQuestion(e.currentTarget.value)
           }}
+          onBlur={() => {
+            composing.current = false
+          }}
           onKeyDown={(e) => {
             if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
             if (e.key === 'Enter' && e.repeat && !e.shiftKey) {
@@ -779,11 +851,35 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
               disabled={!valid}
               title="Enter 发送，Shift + Enter 换行"
             >
-              {pending ? '发送中…' : (direct ? '发送给 ' : '转交给 ') + client.name}
+              {pending
+                ? '发送中…'
+                : !info
+                  ? statusError
+                    ? '检测失败'
+                    : '检测中…'
+                  : (direct ? '发送给 ' : '转交给 ') + client.name}
               <ArrowUp />
             </button>
           )}
         </div>
+        {active && (
+          <small className="deskHint" role="status">
+            正在处理 {active.cwd} 的任务，完成或停止后可再次发送。
+          </small>
+        )}
+        {ready && !locked && !cwd.trim() && (
+          <div className="deskNeedsFolder" role="status">
+            <span>请先选择项目文件夹，也可以粘贴本机目录{paths.length ? '或点击最近项目' : ''}。</span>
+            <button type="button" className="plain link" onClick={() => folderRef.current?.focus()}>
+              输入目录
+            </button>
+          </div>
+        )}
+        {!locked && info && !direct && waiting && (
+          <small className="deskHint" role="status">
+            {client.name} 在此项目还有待回复的任务，请等待回复或在下方取消转交。
+          </small>
+        )}
         {ready && project && (
           <Sessions
             key={location}
@@ -817,11 +913,6 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
         </details>
       )}
       {current && !current.context && memory && <small>本项目还没有可附带的记忆。</small>}
-      {ready && question.trim() && !cwd.trim() && (
-        <small className="deskHint" role="status">
-          请先选择项目文件夹，也可以粘贴本机目录或点击最近项目。
-        </small>
-      )}
       {ready && cwd.trim() && !issue && !project && (
         <small className="deskHint" role="status">
           正在检查项目目录…
@@ -829,7 +920,8 @@ export function Desk({ d, api, go, toast, Logo, session, refresh, show, choose }
       )}
       {issue && (
         <div className="deskError" role="alert">
-          {issue}
+          {issue.message}
+          {issue.retryable && <span> 正在自动重试。</span>}
           <button className="plain link" disabled={locked} onClick={() => bump((v) => v + 1)}>
             重新检查
           </button>

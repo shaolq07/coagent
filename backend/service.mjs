@@ -218,6 +218,13 @@ export class Service {
     const issues = new Set()
     const progress = (this.sync = { running: true, count: 0, last: this.sync.last, issues: [] })
     try {
+      // A busy database during scheduled cleanup must not take down the
+      // local HTTP service or prevent the rest of the scan.
+      try {
+        this.desk.prune()
+      } catch {
+        issues.add('暂时无法更新协作任务状态，将在下次扫描时重试。')
+      }
       for (const g of store.groups()) {
         if (g.paused || !(g.live || g.history)) continue
         for (const agent of g.members) {

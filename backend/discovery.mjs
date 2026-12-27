@@ -1,8 +1,9 @@
 import { readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { historyRoots } from './history.mjs'
 import { openCodeRoots } from './opencode.mjs'
+import { cliDirectories, cliModules } from './runner.mjs'
 
 // Evidence of a local client, not permission to start it. Only inspect names
 // and file types. No command execution, setting values or transcript reads.
@@ -60,14 +61,6 @@ const overrides = {
   kimi: 'KIMI_CODE_HOME',
   vibe: 'VIBE_HOME',
   cline: 'CLINE_DIR',
-}
-const cliDirs = {
-  antigravity: ['AppData/Local/agy/bin'],
-  codex: ['AppData/Local/Programs/OpenAI/Codex/bin'],
-  opencode: ['.opencode/bin'],
-  amp: ['.amp/bin'],
-  kiro: ['.kiro/bin'],
-  cursor: ['.cursor/bin'],
 }
 
 function local(path) {
@@ -146,14 +139,11 @@ export function discoverClients(home, clients, platform = process.platform) {
   const programDirs = [
     ...new Set([join(app, 'Programs'), env.ProgramFiles, env['ProgramFiles(x86)']].filter(local)),
   ].filter(folder)
-  const paths = new Set([
-    ...(env.PATH || env.Path || '').split(delimiter).map((s) => s.trim().replace(/^"(.+)"$/, '$1')),
-    join(roaming, 'npm'),
-    join(app, 'Microsoft/WinGet/Links'),
-    join(app, 'Microsoft/WindowsApps'),
-    ...['.local/bin', '.bun/bin', '.npm-global/bin', 'scoop/shims', '.cargo/bin'].map(resolve),
-  ])
-  const bins = [...paths].filter(folder)
+  const bins = new Map()
+  function installedDir(dir) {
+    if (!bins.has(dir)) bins.set(dir, folder(dir))
+    return bins.get(dir)
+  }
   const plugins = extensions(home, env, roaming, programDirs)
   const suffixes =
     platform === 'win32' ? ['.exe', '.cmd', '.ps1', '.bat', ''] : ['', '.exe', '.cmd', '.ps1', '.bat']
@@ -162,9 +152,13 @@ export function discoverClients(home, clients, platform = process.platform) {
     // A bare dsh binary can be an unrelated distributed shell. Look for
     // DeepSeek's npm entry point, its desktop app or a Harness profile.
     const names = id === 'dsh' ? [] : c.bin || [id === 'antigravity' ? 'agy' : id]
-    const dirs = [...(cliDirs[id] || []).map(resolve), ...bins]
+    const dirs = cliDirectories(id, env, { home, app, roaming }).filter(installedDir)
     if (id === 'dsh' && dirs.some((dir) => file(join(dir, 'node_modules/@deepseek-ai/dsh/lib/bin.js'))))
       return 'cli'
+    // npm's launch wrappers can be missing even when its supported JS entry
+    // exists. A wrapper alone remains evidence, never an executable target.
+    const entries = platform === 'win32' ? cliModules(id) : []
+    if (entries.some((entry) => dirs.some((dir) => file(join(dir, entry))))) return 'cli'
     if (
       names.length &&
       dirs.some((dir) => names.some((name) => suffixes.some((ext) => file(join(dir, name + ext)))))
