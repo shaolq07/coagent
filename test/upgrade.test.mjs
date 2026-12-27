@@ -37,6 +37,59 @@ function fixture(t) {
   return { app, home, config, codex, claude, move }
 }
 
+function setupInstallations(t) {
+  const f = fixture(t)
+  const bin = join(f.home, '.local/bin')
+  mkdirSync(bin, { recursive: true })
+  for (const name of ['codex', 'claude', 'qwen']) writeFileSync(join(bin, name + '.exe'), '')
+  const project = join(f.home, 'project')
+  mkdirSync(project)
+  const first = { ...f.config, scope: 'custom', roots: [project], history: false, live: true }
+  return { ...f, bin, first }
+}
+
+test('one-click setup rechecks the selected installation and never expands consent or edits another group', async (t) => {
+  const { app, first, codex, claude, bin } = setupInstallations(t)
+  const before = readFileSync(codex)
+  await app.refreshDiscovery()
+  for (const patch of [{ history: true }, { scope: 'global' }, { live: false }, { roots: [] }])
+    await assert.rejects(app.api('quickConnect', { ...first, ...patch }))
+  rmSync(join(bin, 'claude.exe'))
+  await assert.rejects(app.api('quickConnect', first), /安装情况/)
+  assert.deepEqual(readFileSync(codex), before)
+  assert.equal(existsSync(claude), false)
+  assert.deepEqual(app.state().groups, [])
+  writeFileSync(join(bin, 'claude.exe'), '')
+  const { group } = await app.api('quickConnect', first)
+  assert.deepEqual(app.state().groups, [group])
+  await assert.rejects(app.api('quickConnect', first), /确认保存/)
+  assert.deepEqual(app.state().groups, [group])
+})
+
+test('one-click repair uses stored membership, keeps the desk intact and rejects stale or invalid targets', async (t) => {
+  const { app, first, home, codex, claude, move } = setupInstallations(t)
+  const { group } = await app.api('quickConnect', first)
+  const unchanged = readFileSync(claude)
+  const repair = (extra = {}) => app.api('repairClient', { ...group, ids: ['codex'], ...extra })
+  const clear = t.mock.method(app.desk, 'clear')
+  const save = t.mock.method(app.store, 'save')
+  await assert.rejects(repair(), /缺失/)
+  move('v02')
+  await assert.rejects(repair({ updated: group.updated - 1 }), /已变化/)
+  await assert.rejects(repair({ ids: ['codex', 'qwen'] }), /缺失/)
+  assert.equal(existsSync(join(home, '.qwen')), false)
+  assert.match(readFileSync(codex, 'utf8'), /v01/)
+  await repair({ roots: [join(home, 'absent')], members: ['qwen'], history: true })
+  assert.match(readFileSync(codex, 'utf8'), /v02/)
+  assert.deepEqual(readFileSync(claude), unchanged)
+  assert.deepEqual(app.state().groups, [group])
+  writeFileSync(codex, '{broken')
+  await assert.rejects(repair(), /缺失/)
+  assert.equal(readFileSync(codex, 'utf8'), '{broken')
+  assert.equal(clear.mock.callCount(), 0)
+  assert.equal(save.mock.callCount(), 0)
+})
+
 test('moving the launcher and encountering a damaged late client never touches the old hooks', (t) => {
   const { app, home, config, codex, claude, move } = fixture(t)
   const { group } = app.configure(config)

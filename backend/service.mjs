@@ -7,6 +7,11 @@ import { readHistory } from './history.mjs'
 import {
   installed as clientsFor,
   discover,
+  discoverAsync,
+  present,
+  observeDiscovery,
+  discoveryStatus,
+  dismissDiscovery,
   register,
   unregister,
   config,
@@ -42,11 +47,21 @@ export function hookCommand(data, home, agent) {
     .join(' ')
 }
 export class Service {
-  constructor(data, home) {
+  constructor(data, home, initialDiscovery = discover(home)) {
     this.data = data
     this.home = home
     this.store = new Store(data)
-    this.discovery = discover(home)
+    this.discovery = initialDiscovery
+    try {
+      observeDiscovery(this.store, initialDiscovery)
+    } catch (error) {
+      // A temporary writer lock must not prevent connecting to the service.
+      // The next discovery tick retries the pending snapshot.
+      if (error.code !== 'ERR_SQLITE_ERROR' || ![5, 6].includes(error.errcode & 255)) {
+        this.store.close()
+        throw error
+      }
+    }
     this.desk = new Desk(this.store)
     this.cursors = new Map()
     this.sync = { running: false, count: 0, last: null, issues: [] }
@@ -54,6 +69,23 @@ export class Service {
   }
   command(agent) {
     return hookCommand(this.data, this.home, agent)
+  }
+  updateDiscovery(evidence) {
+    const added = observeDiscovery(this.store, evidence)
+    this.discovery = evidence
+    return added
+  }
+  async refreshDiscovery() {
+    if (this.closed || this.discovering) return
+    this.discovering = true
+    const previous = this.discovery
+    try {
+      const evidence = await discoverAsync(this.home)
+      // A manual rescan or the catalog may have published a newer snapshot.
+      if (!this.closed && this.discovery === previous) this.updateDiscovery(evidence)
+    } finally {
+      this.discovering = false
+    }
   }
   state() {
     const { store: s, home } = this
@@ -88,6 +120,7 @@ export class Service {
         url: client.url,
         detected: !!this.discovery.get(id),
         detection: this.discovery.get(id) || null,
+        present: present(this.discovery.get(id)),
         discovered: !!client.discovered,
         count: counts.find((r) => r.agent === id)?.n || 0,
         ...status,
@@ -97,6 +130,7 @@ export class Service {
     return {
       groups,
       clients,
+      ...discoveryStatus(s, clients, groups),
       picker: ['win32', 'darwin'].includes(process.platform),
       encryption: s.encryption,
       running: this.desk.active?.job.agent || null,
@@ -110,8 +144,43 @@ export class Service {
       total: counts.reduce((n, r) => n + r.n, 0),
     }
   }
+  // Recheck installation evidence before writing from a preselection. An
+  // uninstall between two background scans must not recreate client files.
+  async withInstallations(ids, apply) {
+    check(
+      Array.isArray(ids) && ids.length && ids.length <= 32 && new Set(ids).size === ids.length,
+      '请选择有效的成员',
+    )
+    const previous = this.discovery
+    const evidence = await discoverAsync(this.home)
+    check(!this.closed, '本机服务已关闭')
+    if (this.discovery === previous) this.updateDiscovery(evidence)
+    check(
+      ids.every((id) => present(evidence.get(id)) && present(this.discovery.get(id))),
+      '本机安装情况已变化，请重新检测并核对成员。',
+    )
+    return apply()
+  }
+  repairClient({ id, updated, ids }) {
+    return this.withInstallations(ids, () => {
+      const { groups, clients } = this.state()
+      const group = groups.find((g) => g.id === id)
+      check(group && !group.paused && group.updated === updated, '互联组已变化，请刷新后重试')
+      check(
+        ids.every(
+          (agent) =>
+            group.members.includes(agent) &&
+            clients.some((c) => c.id === agent && c.active && !c.installed && !c.invalid),
+        ),
+        '仅可修复当前组内缺失的配置',
+      )
+      // Reuse transactional file edits, never save the partial group or
+      // detach other members. Only the stored roots and options are trusted.
+      return this.applyConfiguration(null, { ...group, members: ids }, false, null)
+    })
+  }
   configure(input, remove = false, preview = false) {
-    const { store: s, home } = this
+    const { store: s } = this
     const groups = s.groups(),
       old = groups.find((g) => g.id === input.id)
     if (remove) check(old, '互联组不存在')
@@ -123,6 +192,10 @@ export class Service {
           groups,
           available.map((c) => c.id),
         )
+    return this.applyConfiguration(old, next, preview, available)
+  }
+  applyConfiguration(old, next, preview, available) {
+    const { store: s, home } = this
     if (next)
       for (const r of next.roots)
         check(statSync(r, { throwIfNoEntry: false })?.isDirectory(), '指定的项目目录不存在')
@@ -162,11 +235,13 @@ export class Service {
       }
       for (const file of native)
         check(hookFiles.read(file.path) === file.after, '配置已被其他程序修改，请重试 ' + file.path)
+      if (!available) return { warnings }
       s.tx(() => {
         if (!next) return s.remove(old)
         for (const client of available)
           if (client.discovered && next.members.includes(client.id)) register(s, { id: client.id })
         s.save(next)
+        dismissDiscovery(s, next.members)
       })
     } catch (e) {
       for (const file of installed.reverse()) {
@@ -363,7 +438,18 @@ export class Service {
         }
         return this.desk.clear()
       case 'catalog':
+        this.updateDiscovery(discover(this.home))
         return { items: directoryList(s, this.home, this.discovery) }
+      case 'dismissDiscovery':
+        check(
+          Array.isArray(p.ids) &&
+            p.ids.length > 0 &&
+            p.ids.length <= 32 &&
+            p.ids.every((id) => this.discovery.has(id)),
+          '请选择已发现的成员',
+        )
+        s.tx(() => dismissDiscovery(s, p.ids, true))
+        return {}
       case 'addClient':
         return s.tx(() => register(s, p))
       case 'addClients': {
@@ -407,6 +493,23 @@ export class Service {
         return {}
       case 'state':
         return this.state()
+      case 'quickConnect':
+        return this.withInstallations(p.members, () => {
+          check(
+            !p.id &&
+              !s.groups().length &&
+              p.scope === 'custom' &&
+              p.history === false &&
+              p.live === true &&
+              p.inject === true &&
+              !p.paused &&
+              p.members.every((id) => capabilities(id).mode !== 'manual'),
+            '请先查看配置并确认保存',
+          )
+          return this.configure(p)
+        })
+      case 'repairClient':
+        return this.repairClient(p)
       case 'save':
         return this.configure(p)
       case 'remove':
@@ -441,11 +544,7 @@ export class Service {
         return config('remove', p.agent, this.home, this.command(p.agent))
       }
       case 'scan': {
-        const previous = new Set(clientsFor(s, this.discovery).map((c) => c.id))
-        this.discovery = discover(this.home)
-        const added = clientsFor(s, this.discovery)
-          .map((c) => c.id)
-          .filter((id) => !previous.has(id))
+        const added = this.updateDiscovery(discover(this.home))
         void this.scan(true)
         return { added }
       }

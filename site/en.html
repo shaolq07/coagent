@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="Switch AI agents and keep the plan. CoAgent shares project context across your local tools. Try the open-source desktop app for free."
+      content="Switch AI agents and keep the plan. CoAgent detects installed agents on launch. Pick a project folder and link your agents in one click."
     />
     <title>CoAgent · Switch agents and keep the plan</title>
     <link rel="icon" href="assets/mark.svg" />
@@ -46,6 +46,9 @@
       </header>
       <main class="wrap hero">
         <div class="message">
+          <a class="setupLink" href="#setup"
+            >Automatic detection · One-click setup <span aria-hidden="true">↓</span></a
+          >
           <h1>Switch agents.<br />Keep the plan.</h1>
           <p>
             Hit a usage limit? CoAgent shares relevant chat excerpts with the agents you link in the same
@@ -149,10 +152,15 @@
     </section>
     <section class="wrap pair" id="setup" aria-labelledby="setup-title">
       <div>
-        <h2 id="setup-title">Try a test project</h2>
+        <h2 id="setup-title">Link your agents</h2>
         <p>
           The desktop interface is in Simplified Chinese. The
           <a href="https://github.com/shaolq07/coagent#english">English setup guide</a> maps the controls.
+        </p>
+        <p>
+          Install another agent later? CoAgent checks for new clients while it runs. Choose
+          <strong>勾选新成员</strong> to select them, then <strong>保存更改</strong> to save. Choose
+          <strong>暂不加入</strong> to skip.
         </p>
         <p>
           All builds are unsigned. Check the source and
@@ -163,12 +171,14 @@
       </div>
       <ol>
         <li>
-          Sign in to your agent clients. On Windows x64, extract the full ZIP to a permanent folder and run
-          <strong>CoAgent.exe</strong>.
+          Sign in to at least two agents. On Windows x64, extract the ZIP to a permanent folder and run
+          <strong>CoAgent.exe</strong>. On first launch, CoAgent detects and preselects installed agents.
+          Detection alone shares no conversations.
         </li>
         <li>
-          Select your agents and a non-sensitive test folder. Review the changes before saving. Approve any
-          required hooks or plugins. Shared text and files may reach your model provider.
+          Review the selection and choose a non-sensitive project folder. Use <strong>查看配置</strong> to
+          preview changes or click <strong>一键互联</strong> to apply the defaults. Approve any required hooks
+          or plugins. Shared text and files may reach your model provider.
         </li>
         <li>
           Agree on a plan in Codex. Open a new Claude Code session in the same project and type

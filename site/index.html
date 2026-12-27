@@ -6,12 +6,12 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="在 Codex 里定好方案，打开同一项目的 Claude Code，说一句「继续」。CoAgent 在本机按项目共享讨论、决定和下一步。"
+      content="在 Codex 里定好方案，打开同一项目的 Claude Code，说一句「继续」。CoAgent 首次启动自动检测并预选本机 Agent，选好项目目录即可一键互联。"
     />
     <meta property="og:title" content="CoAgent · 跨 Agent 无缝接续" />
     <meta
       property="og:description"
-      content="在 Codex 里定好方案，打开同一项目的 Claude Code，说一句「继续」。试试 CoAgent v{{VERSION}} 的双向接续。"
+      content="CoAgent v{{VERSION}} 自动检测本机 Agent，选好项目目录即可一键互联。在 Codex 里定好方案，打开同一项目的 Claude Code，说一句「继续」。"
     />
     <title>CoAgent · 跨 Agent 无缝接续</title>
     <link rel="icon" href="assets/mark.svg" />
@@ -88,6 +88,9 @@
       </header>
       <main class="wrap hero">
         <div class="message">
+          <a class="setupLink" href="#start"
+            >自动检测本机 Agent，选好项目一键互联 <span aria-hidden="true">↓</span></a
+          >
           <h1>跨 Agent<br />无缝接续</h1>
           <p>在 Codex 里定好方案，<br />打开 Claude Code，说一句「继续」。</p>
           <div class="calls">
@@ -213,20 +216,22 @@
         <h2 id="start-heading">第一次互联</h2>
         <ol>
           <li>
-            <b>解压后打开 CoAgent</b>
+            <b>首次打开，自动检测本机 Agent</b>
             <p>
-              先安装并登录两款 Agent。把 ZIP 完整解压到固定文件夹。Windows 双击 CoAgent.exe，Mac 预览版双击
-              CoAgent.command。请自备模型额度。
+              先安装并登录至少两款 Agent。将 ZIP 完整解压到固定文件夹，Windows 双击 CoAgent.exe，Mac
+              预览版双击 CoAgent.command。CoAgent 会默认勾选检测到的已安装客户端。
             </p>
           </li>
           <li>
-            <b>选择你要连接的 Agent</b>
-            <p>勾选两位成员并指定项目目录。新组默认同步后续问答并自动加载项目记忆，历史导入可单独开启。</p>
+            <b>核对成员，选好目录，点「一键互联」</b>
+            <p>
+              只保留想互联的成员，选一个不含敏感资料的目录。可先点「查看配置」。默认只同步后续问答，自动加载项目记忆。
+            </p>
           </li>
           <li>
             <b>打开同一项目，说「继续」</b>
             <p>
-              保存并按客户端提示授权。等 Codex 回复后，在同一项目新开 Claude Code
+              按客户端提示授权或重启。等 Codex 回复后，在同一项目新开 Claude Code
               会话，输入「继续」。在「连接检查」里可以核对记忆来源。
             </p>
           </li>
@@ -242,7 +247,7 @@
           height="900"
           loading="lazy"
           src="assets/network.png"
-          alt="CoAgent 互联组预览，勾选 Codex 和 Claude Code 在同一项目共享记忆"
+          alt="CoAgent 已默认勾选 Codex、Claude Code、Antigravity 和 DeepSeek Harness，指定目录后可一键互联"
         />
         <img
           class="screen night"
@@ -301,7 +306,14 @@
         <details>
           <summary>检测到了，就代表连上了吗？</summary>
           <p>
-            检测只说明找到了软件、命令、扩展或配置的痕迹。保存互联组后，在「连接检查」查看回调。首次使用可能需要登录、信任钩子或启用插件。
+            检测和预选不会改动客户端或共享对话。只有配置痕迹的成员不会默认勾选。使用默认设置时，点击「一键互联」会备份并写入配置。手动勾选未检测到的成员、导入历史、扩大共享范围或遇到配置警告时，还需核对并确认。首次使用可能需要登录、信任钩子或启用插件。可在「连接检查」查看回调。
+          </p>
+        </details>
+        <details>
+          <summary>后来安装的 Agent 也能自动发现吗？</summary>
+          <p>
+            CoAgent
+            运行时会自动检测新安装的客户端。看到「新发现」提示后，可点「勾选新成员」，核对后「保存更改」才会加入互联组。也可以选「暂不加入」，保留原来的成员和共享范围。
           </p>
         </details>
         <details>
@@ -330,8 +342,8 @@
         <details>
           <summary>升级或卸载时，原来的记忆怎么办？</summary>
           <p>
-            升级前退出旧版及相关客户端，私密备份 .coagent
-            目录。首次启动会加密旧版数据，旧版无法读取升级后的数据库。原互联组保留已有设置，更换路径后请逐组重新配置。卸载前先解除互联，原客户端里的对话仍会保留。
+            升级前退出旧版及相关客户端，私密备份 .coagent 目录。首次启动会加密旧版数据，v0.4.0
+            以前的版本无法读取升级后的数据库。原互联组保留已有设置，更换路径后请逐组重新配置。如果提示缺少配置，可点「一键修复」，按客户端提示完成授权。卸载前先解除互联，原客户端里的对话仍会保留。
           </p>
         </details>
       </div>

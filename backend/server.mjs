@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { join, extname, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Service } from './service.mjs'
+import { discoverAsync } from './registry.mjs'
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
 const types = {
   '.js': 'text/javascript',
@@ -18,8 +19,8 @@ const types = {
   '.svg': 'image/svg+xml',
   '.html': 'text/html; charset=utf-8',
 }
-export async function serve(data, home) {
-  const service = new Service(data, home)
+export async function serve(data, home, { discoveryInterval = 15_000 } = {}) {
+  const service = new Service(data, home, await discoverAsync(home))
   const token = randomBytes(24).toString('hex')
   let origin
   const server = createServer(async (req, res) => {
@@ -91,6 +92,11 @@ export async function serve(data, home) {
   const timer = setInterval(() => {
     if (!service.sync.running) void service.scan()
   }, 45000)
+  const discoveryTimer = setInterval(() => {
+    // A transient filesystem or database failure leaves the last complete
+    // snapshot in place. Retry independently of history imports.
+    void service.refreshDiscovery().catch(() => {})
+  }, discoveryInterval)
   void service.scan()
   let closed = false
   return {
@@ -100,6 +106,7 @@ export async function serve(data, home) {
       if (closed) return
       closed = true
       clearInterval(timer)
+      clearInterval(discoveryTimer)
       server.close()
       server.closeAllConnections()
       service.close()

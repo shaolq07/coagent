@@ -186,11 +186,16 @@ const status = (c, g) =>
                         ? '已检测到'
                         : '未检测到'
 const detectionNames = { cli: '命令行', desktop: '桌面应用', extension: '扩展', profile: '本机配置' }
+const available = (c) => c.present && !c.invalid
+const clientNames = (clients) => clients.map((c) => c.name).join('、')
 function blank(data) {
-  const found = data.clients.filter((c) => c.detected && !groupOf(data, c.id))
   return {
     name: data.groups.length ? '互联组 ' + (data.groups.length + 1) : '默认互联组',
-    members: !data.groups.length && found.length === 2 ? found.map((c) => c.id) : [],
+    members: data.groups.length
+      ? []
+      : data.clients
+          .filter((c) => available(c) && !data.skippedIds.includes(c.id) && !data.newIds.includes(c.id))
+          .map((c) => c.id),
     scope: 'custom',
     roots: [],
     history: false,
@@ -388,8 +393,7 @@ function App() {
     run(async () => {
       const scan = await api('scan')
       const next = await refresh()
-      if (!dirty && !draft.id && !next.groups.length) setDraft(blank(next))
-      const found = next.clients.filter((c) => c.detected)
+      const found = next.clients.filter(available)
       toast(
         scan?.added?.length
           ? '新发现 ' +
@@ -439,11 +443,56 @@ function App() {
       },
     })
   const picked = d.clients.filter((c) => draft.members.includes(c.id))
+  const newcomers = d.clients.filter((c) => d.newIds.includes(c.id) && !draft.members.includes(c.id))
   const autoClients = picked.filter((c) => c.history)
-  const confirmSave = (enterDesk = false) =>
+  const confirmSave = (enterDesk = false, quick = false) =>
     run(async () => {
       const request = { ...draft, roots: draft.roots.map((s) => s.trim()).filter(Boolean) }
       const plan = await api('plan', request)
+      const save = async (quick = false) => {
+        const result = await api(quick ? 'quickConnect' : 'save', request)
+        await refresh()
+        select(result.group)
+        if (enterDesk && !result.group.paused) {
+          openDesk(result.group)
+          if (result.warnings.length) fail(result.warnings.join(' '))
+          return
+        }
+        if (result.warnings.length) fail(result.warnings.join(' '))
+        show({
+          title: '已保存互联设置',
+          secondary: !request.paused
+            ? {
+                label: '去协作台',
+                action: () => openDesk(result.group),
+              }
+            : null,
+          body: (
+            <>
+              <p>按客户端提示完成首次授权，再到「连接检查」核对回调和记忆来源。</p>
+              {request.live &&
+                request.inject &&
+                !request.paused &&
+                picked.filter((c) => c.canResume).length > 1 && (
+                  <p>完成一轮讨论后，换一位成员，在同一项目新开会话说「继续」。</p>
+                )}
+              {draft.history && draft.members.includes('cursor') && (
+                <p>在 Cursor 一栏点击「绑定历史目录」，选择要导入的项目。</p>
+              )}
+              {d.clients
+                .filter((c) => draft.members.includes(c.id) && (!c.native || draft.live || draft.inject))
+                .map((c) => (
+                  <p key={c.id}>
+                    <b>{c.name}</b>　{c.notice}
+                  </p>
+                ))}
+            </>
+          ),
+          confirm: '去检查连接',
+          ok: () => go('health'),
+        })
+      }
+      if (quick && !plan.warnings.length && !plan.detach.length) return save(true)
       show({
         title: active ? '保存互联设置' : '建立互联组',
         body: (
@@ -479,11 +528,14 @@ function App() {
                 : '不自动注入记忆。协作台可逐次选择附带资料。'}
               {plan.paths.length ? '将自动配置下列文件。已有配置会先备份，首次使用可能需在客户端授权。' : ''}
             </p>
-            {picked.some((c) => !c.detected && c.mode !== 'manual') && (
+            {plan.warnings.map((warning) => (
+              <p key={warning}>{warning}</p>
+            ))}
+            {picked.some((c) => !c.present && c.mode !== 'manual') && (
               <p>
-                未检测到{' '}
+                未确认安装{' '}
                 {picked
-                  .filter((c) => !c.detected && c.mode !== 'manual')
+                  .filter((c) => !c.present && c.mode !== 'manual')
                   .map((c) => c.name)
                   .join('、')}
                 。保存仍可能为这些成员创建配置，请确认它们已安装。
@@ -525,49 +577,7 @@ function App() {
           </>
         ),
         confirm: enterDesk ? '保存并进入协作台' : '确认并保存',
-        ok: async () => {
-          const result = await api('save', request)
-          await refresh()
-          select(result.group)
-          if (enterDesk && !result.group.paused) {
-            openDesk(result.group)
-            if (result.warnings.length) fail(result.warnings.join(' '))
-            return
-          }
-          if (result.warnings.length) fail(result.warnings.join(' '))
-          show({
-            title: '已保存互联设置',
-            secondary: !request.paused
-              ? {
-                  label: '去协作台',
-                  action: () => openDesk(result.group),
-                }
-              : null,
-            body: (
-              <>
-                <p>按客户端提示完成首次授权，再到「连接检查」核对回调和记忆来源。</p>
-                {request.live &&
-                  request.inject &&
-                  !request.paused &&
-                  picked.filter((c) => c.canResume).length > 1 && (
-                    <p>完成一轮讨论后，换一位成员，在同一项目新开会话说「继续」。</p>
-                  )}
-                {draft.history && draft.members.includes('cursor') && (
-                  <p>在 Cursor 一栏点击「绑定历史目录」，选择要导入的项目。</p>
-                )}
-                {d.clients
-                  .filter((c) => draft.members.includes(c.id) && (!c.native || draft.live || draft.inject))
-                  .map((c) => (
-                    <p key={c.id}>
-                      <b>{c.name}</b>　{c.notice}
-                    </p>
-                  ))}
-              </>
-            ),
-            confirm: '去检查连接',
-            ok: () => go('health'),
-          })
-        },
+        ok: () => save(),
       })
     })
   const navigate = (id) => {
@@ -620,7 +630,22 @@ function App() {
     select,
     remove,
     pause,
-    confirmSave: () => confirmSave(),
+    confirmSave: (quick = false) => confirmSave(false, quick),
+    newcomers,
+    dismiss: () =>
+      run(async () => {
+        await api('dismissDiscovery', { ids: newcomers.map((c) => c.id) })
+        await refresh()
+        toast('已跳过提醒，仍可随时在成员列表中勾选。')
+      }),
+    repair: (clients) =>
+      run(async () => {
+        await api('repairClient', { id: active.id, updated: active.updated, ids: clients.map((c) => c.id) })
+        const next = await refresh()
+        if (clients.some(({ id }) => !next.clients.find((c) => c.id === id)?.installed))
+          throw Error('部分配置仍需检查，请打开「连接检查」查看详情。')
+        toast('已修复 ' + clientNames(clients) + '。请重启相应客户端并按提示授权。')
+      }),
     busy,
     motion,
     addClient,
@@ -704,6 +729,9 @@ function App() {
             <button className={page === id ? 'here' : ''} key={id} onClick={() => navigate(id)}>
               <I />
               {label}
+              {id === 'network' && newcomers.length > 0 && (
+                <span className="navActivity" title="新发现 Agent" />
+              )}
               {id === 'desk' && d.running && <span className="navActivity" title="任务运行中" />}
             </button>
           ))}
@@ -742,7 +770,7 @@ function App() {
           <div className="local">
             <span className={connectionError ? 'dot' : 'dot on'} />
             <span>{connectionError ? '正在重连本机服务' : '本机服务运行中'}</span>
-            <small>v0.5.2</small>
+            <small>v0.5.3</small>
           </div>
         </div>
       </aside>
@@ -825,6 +853,9 @@ function Builder({
   remove,
   pause,
   confirmSave,
+  newcomers,
+  dismiss,
+  repair,
   busy,
   motion,
   addClient,
@@ -832,7 +863,9 @@ function Builder({
 }) {
   const [renaming, rename] = useState(false)
   const [mapPage, setMapPage] = useState(0)
-  const ordered = [...d.clients].sort((a, b) => Number(b.detected) - Number(a.detected))
+  const ordered = [...d.clients].sort(
+    (a, b) => Number(b.present) - Number(a.present) || Number(b.detected) - Number(a.detected),
+  )
   const pages = Math.ceil(d.clients.length / 6)
   const size = Math.ceil(d.clients.length / pages)
   const current = Math.min(mapPage, pages - 1)
@@ -859,9 +892,21 @@ function Builder({
     change({ members: chosen(a) ? draft.members.filter((x) => x !== a) : [...draft.members, a] })
   const count = draft.members.length
   const connected = active && !dirty && !active.paused
-  const detected = ordered.filter((c) => c.detected && !blocked(c.id))
+  const detected = ordered.filter((c) => available(c) && !blocked(c.id))
   const allDetected = detected.length > 0 && detected.every((c) => chosen(c.id))
   const picked = d.clients.filter((c) => chosen(c.id))
+  const missing = connected ? picked.filter((c) => c.active && !c.installed) : []
+  const repairable = missing.filter(available)
+  const quick =
+    !draft.id &&
+    !d.groups.length &&
+    draft.scope === 'custom' &&
+    !draft.history &&
+    !draft.paused &&
+    draft.live &&
+    draft.inject &&
+    count >= 2 &&
+    picked.every((c) => available(c) && c.mode !== 'manual')
   const onlyMcp = count > 0 && picked.every((c) => c.mode === 'manual')
   const needsFolder = picked.filter((c) => c.projectOnly && (draft.inject || (draft.live && c.live)))
   const valid =
@@ -884,7 +929,7 @@ function Builder({
                 ? '同一项目里，换一位成员新开会话，说「继续」即可接着讨论。'
                 : '勾选需要互通的 Agent，在同一组内共享项目记忆。'
               : !detected.length
-                ? '暂未检测到可加入的 Agent。安装后点「重新检测」，或手动添加已有客户端。'
+                ? '暂未检测到可加入的 Agent。安装后会自动发现，也可手动添加。'
                 : detected.length === 1
                   ? '检测到 ' + detected[0].name + '，再添加一位成员即可建立互联。'
                   : '本机检测到 ' +
@@ -894,7 +939,7 @@ function Builder({
                       ? '选择至少两位，在同一项目共享记忆。'
                       : draft.scope === 'custom' && !rootText(draft).trim()
                         ? '请在「记忆共享」中添加项目目录。'
-                        : '确认保存后才会配置所选成员。')}
+                        : '已选择 ' + count + ' 位成员。')}
           </p>
         </div>
         <div className="actions">
@@ -909,7 +954,7 @@ function Builder({
             </button>
           )}
           {dirty && (
-            <button onClick={() => select(active || blank(d))}>
+            <button disabled={busy} onClick={() => select(active || blank(d))}>
               <RotateCcw />
               还原
             </button>
@@ -920,14 +965,56 @@ function Builder({
               <ArrowRight />
             </button>
           ) : (
-            <button className="primary" disabled={busy || !valid} onClick={confirmSave}>
-              {active ? (dirty ? '保存更改' : '重新配置') : '建立互联'}
+            <button className="primary" disabled={busy || !valid} onClick={() => confirmSave(quick)}>
+              {active ? (dirty ? '保存更改' : '重新配置') : '一键互联'}
               <ArrowRight />
             </button>
           )}
         </div>
       </div>
-      <section className="panel diagram">
+      {quick && (
+        <div className="connectionGuide">
+          <span>
+            点击后将备份并配置所选成员，仅同步指定目录内的新对话。记忆可能随提问发往模型服务。
+            {picked.some((c) => c.usesRoots) && '部分配置会写入项目目录，请勿提交本机路径。'}
+          </span>
+          <button className="plain link" disabled={busy || !valid} onClick={() => confirmSave()}>
+            查看配置
+          </button>
+        </div>
+      )}
+      {newcomers.length > 0 && (
+        <div className="connectionNotice" role="status">
+          <div>
+            <b>新发现 {clientNames(newcomers)}</b>
+            <p>勾选后可调整成员，保存后才会加入「{draft.name}」。</p>
+          </div>
+          <button className="plain link" disabled={busy} onClick={dismiss}>
+            暂不加入
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => change({ members: [...draft.members, ...newcomers.map((c) => c.id)] })}
+          >
+            勾选新成员
+          </button>
+        </div>
+      )}
+      {missing.length > 0 && (
+        <div className="connectionNotice" role="status">
+          <div>
+            <b>{clientNames(missing)} 的互联配置需要检查</b>
+            {repairable.length > 0 && <p>仅修复 {clientNames(repairable)} 的接入配置，保留组设置和对话。</p>}
+            {repairable.length !== missing.length && <p>请在「连接检查」核对安装状态和异常配置。</p>}
+          </div>
+          {repairable.length > 0 && (
+            <button disabled={busy} onClick={() => repair(repairable)}>
+              一键修复
+            </button>
+          )}
+        </div>
+      )}
+      <section className="panel diagram" inert={busy}>
         <FlowField running={motion && !draft.paused} />
         <div className="row">
           <div className="name">
@@ -949,7 +1036,9 @@ function Builder({
                 <Pencil />
               </button>
             )}
-            <small className="chip">{!active || dirty ? '预览' : active.paused ? '已暂停' : '已配置'}</small>
+            <small className="chip">
+              {!active || dirty ? '预览' : active.paused ? '已暂停' : missing.length ? '需检查' : '已配置'}
+            </small>
           </div>
           <div className="mapTools">
             <small>
@@ -1001,7 +1090,7 @@ function Builder({
           ))}
         </div>
       </section>
-      <div className="panes">
+      <div className="panes" inert={busy}>
         <section className="panel">
           <div className="row">
             <h2>选择成员</h2>
@@ -1029,9 +1118,13 @@ function Builder({
                   <small>
                     {blocked(c.id)
                       ? '所属组 · ' + blocked(c.id).name
-                      : !groupOf(d, c.id) && c.detected
-                        ? '已检测到 · ' + (detectionNames[c.detection] || '本机')
-                        : status(c, groupOf(d, c.id))}
+                      : c.invalid
+                        ? '配置异常 · 请检查'
+                        : !groupOf(d, c.id) && c.detection === 'profile'
+                          ? '仅发现配置 · 请确认已安装'
+                          : !groupOf(d, c.id) && c.present
+                            ? '已检测到 · ' + (detectionNames[c.detection] || '本机')
+                            : status(c, groupOf(d, c.id))}
                   </small>
                 </span>
                 <span className="checkbox">
@@ -1152,7 +1245,7 @@ function Builder({
                 : '仅同步指定目录及其子目录。'}
         </span>
         {connected && (
-          <button className="plain link" disabled={busy} onClick={confirmSave}>
+          <button className="plain link" disabled={busy} onClick={() => confirmSave()}>
             重新配置
           </button>
         )}
@@ -1553,7 +1646,11 @@ function Help({ d }) {
       {[
         [
           '第一次连接',
-          '勾选成员，选择项目文件夹，核对共享范围后保存。新组默认在指定目录内持续同步并自动加载上下文，历史导入默认关闭。已有组保留原来的开关。选择「同一项目」会索引所有可识别项目。',
+          '首次启动会勾选本机检测到的已安装成员。核对成员并选择项目文件夹，点「一键互联」。可先点「查看配置」预览改动。新组默认在指定目录内持续同步并自动加载上下文，历史导入默认关闭。选择「同一项目」会索引所有可识别项目。',
+        ],
+        [
+          '新增和修复成员',
+          '新安装的 Agent 会自动出现在「Agent 互联」。点「勾选新成员」，核对后保存。只发现配置文件时请手动确认安装。已有成员的配置缺失时，可按提示点「一键修复」，重启客户端并完成必要授权。',
         ],
         [
           '跨 Agent 接续',

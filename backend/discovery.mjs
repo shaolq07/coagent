@@ -1,4 +1,5 @@
 import { readdirSync, statSync } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { historyRoots } from './history.mjs'
@@ -66,26 +67,39 @@ const overrides = {
 function local(path) {
   return typeof path === 'string' && isAbsolute(path) && !/^[\\/]{2}/.test(path)
 }
-function stat(path) {
-  if (!local(path)) return
-  try {
-    return statSync(path, { throwIfNoEntry: false })
-  } catch {
-    // A broken or inaccessible path must not block the first launch.
+const folders = (entries) => entries.filter((e) => e.isDirectory()).map((e) => e.name)
+const files = (paths) => ({ paths: paths.filter(local), directory: false })
+const folder = (path) => ({ paths: [path].filter(local), directory: true })
+const matches = (entry, directory) => (directory ? entry?.isDirectory() : entry?.isFile())
+
+// The synchronous API and background scanner share the same ordered probes.
+// A broken or inaccessible path counts as missing without suppressing others.
+function probeSync({ list, paths, directory }) {
+  if (list) {
+    try {
+      return folders(readdirSync(list, { withFileTypes: true }))
+    } catch {
+      return []
+    }
   }
+  return paths.some((path) => {
+    try {
+      return matches(statSync(path, { throwIfNoEntry: false }), directory)
+    } catch {
+      return false
+    }
+  })
 }
-function directories(parent) {
-  if (!local(parent)) return []
-  try {
-    return readdirSync(parent, { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name)
-  } catch {
-    return []
+async function probeAsync({ list, paths, directory }) {
+  if (list) return readdir(list, { withFileTypes: true }).then(folders, () => [])
+  // Bound pending I/O on machines with many PATH entries. The local server
+  // can keep processing messages and folder selections between probes.
+  for (let i = 0; i < paths.length; i += 24) {
+    const entries = await Promise.all(paths.slice(i, i + 24).map((path) => stat(path).catch(() => null)))
+    if (entries.some((entry) => matches(entry, directory))) return true
   }
+  return false
 }
-const file = (path) => stat(path)?.isFile()
-const folder = (path) => stat(path)?.isDirectory()
 
 // https://code.visualstudio.com/docs/configure/extensions/extension-marketplace
 const extensionIds = {
@@ -95,14 +109,14 @@ const extensionIds = {
   'anthropic.claude-code': 'claude',
   'openai.chatgpt': 'codex',
 }
-function extensions(home, env, roaming, programDirs) {
+function* extensions(home, env, roaming, programDirs) {
   const found = new Set()
   const dirs = [
     env.VSCODE_EXTENSIONS,
     ...['.vscode', '.vscode-insiders', '.cursor'].map((name) => join(home, name, 'extensions')),
   ]
-  for (const dir of dirs) {
-    for (const name of directories(dir)) {
+  for (const dir of new Set(dirs.filter(local))) {
+    for (const name of yield { list: dir }) {
       const key = name.toLowerCase().replace(/-\d+\.\d+\.\d+(?:[-+][a-z0-9.-]+)?$/, '')
       if (Object.hasOwn(extensionIds, key)) found.add(extensionIds[key])
     }
@@ -111,15 +125,14 @@ function extensions(home, env, roaming, programDirs) {
   // The IDE by itself is not evidence of an installed AI Assistant.
   for (const base of [roaming, ...programDirs]) {
     const jetbrains = join(base, 'JetBrains')
-    if (directories(jetbrains).some((name) => folder(join(jetbrains, name, 'plugins/ml-llm')))) {
-      found.add('jetbrains')
-      break
-    }
+    if (!local(jetbrains)) continue
+    for (const name of yield { list: jetbrains })
+      if (yield folder(join(jetbrains, name, 'plugins/ml-llm'))) return found.add('jetbrains')
   }
   return found
 }
 
-export function discoverClients(home, clients, platform = process.platform) {
+function* probes(home, clients, platform = process.platform) {
   // A supplied alternate profile (tests and portable setups) must not inherit
   // launchers or extension installations belonging to the host account.
   const env = home === homedir() ? process.env : {}
@@ -136,40 +149,35 @@ export function discoverClients(home, clients, platform = process.platform) {
       : path.startsWith('AppData/Local/')
         ? join(app, path.slice(14))
         : join(home, path)
-  const programDirs = [
-    ...new Set([join(app, 'Programs'), env.ProgramFiles, env['ProgramFiles(x86)']].filter(local)),
-  ].filter(folder)
+  const programDirs = []
+  for (const dir of new Set(
+    [join(app, 'Programs'), env.ProgramFiles, env['ProgramFiles(x86)']].filter(local),
+  ))
+    if (yield folder(dir)) programDirs.push(dir)
   const bins = new Map()
-  function installedDir(dir) {
-    if (!bins.has(dir)) bins.set(dir, folder(dir))
-    return bins.get(dir)
-  }
-  const plugins = extensions(home, env, roaming, programDirs)
+  const plugins = yield* extensions(home, env, roaming, programDirs)
   const suffixes =
     platform === 'win32' ? ['.exe', '.cmd', '.ps1', '.bat', ''] : ['', '.exe', '.cmd', '.ps1', '.bat']
-  function evidence(c) {
+  function* evidence(c) {
     const { id } = c
     // A bare dsh binary can be an unrelated distributed shell. Look for
     // DeepSeek's npm entry point, its desktop app or a Harness profile.
     const names = id === 'dsh' ? [] : c.bin || [id === 'antigravity' ? 'agy' : id]
-    const dirs = cliDirectories(id, env, { home, app, roaming }).filter(installedDir)
-    if (id === 'dsh' && dirs.some((dir) => file(join(dir, 'node_modules/@deepseek-ai/dsh/lib/bin.js'))))
-      return 'cli'
+    const dirs = []
+    for (const dir of cliDirectories(id, env, { home, app, roaming })) {
+      if (!bins.has(dir)) bins.set(dir, yield folder(dir))
+      if (bins.get(dir)) dirs.push(dir)
+    }
     // npm's launch wrappers can be missing even when its supported JS entry
     // exists. A wrapper alone remains evidence, never an executable target.
-    const entries = platform === 'win32' ? cliModules(id) : []
-    if (entries.some((entry) => dirs.some((dir) => file(join(dir, entry))))) return 'cli'
-    if (
-      names.length &&
-      dirs.some((dir) => names.some((name) => suffixes.some((ext) => file(join(dir, name + ext)))))
-    )
-      return 'cli'
-    if (programs[id]?.some((path) => programDirs.some((dir) => file(join(dir, path))))) return 'desktop'
-    if (
-      mac &&
-      macApps[id]?.some((name) => macRoots.some((dir) => file(join(dir, name + '.app/Contents/Info.plist'))))
-    )
-      return 'desktop'
+    const entries =
+      id === 'dsh' ? ['node_modules/@deepseek-ai/dsh/lib/bin.js'] : platform === 'win32' ? cliModules(id) : []
+    const commands = [...entries, ...names.flatMap((name) => suffixes.map((ext) => name + ext))]
+    if (yield files(dirs.flatMap((dir) => commands.map((command) => join(dir, command))))) return 'cli'
+    const desktop = programDirs.flatMap((dir) => (programs[id] || []).map((path) => join(dir, path)))
+    for (const dir of macRoots)
+      for (const name of macApps[id] || []) desktop.push(join(dir, name + '.app/Contents/Info.plist'))
+    if (yield files(desktop)) return 'desktop'
     if (plugins.has(id)) return 'extension'
     const markers = [...(c.dirs || []), ...(profiles[id] || [])].map(resolve)
     if (overrides[id] && local(env[overrides[id]])) markers.push(env[overrides[id]])
@@ -183,9 +191,23 @@ export function discoverClients(home, clients, platform = process.platform) {
     } catch {
       // Invalid configuration is surfaced separately on the connection page.
     }
-    if (markers.some((path) => (/\.(?:json|yaml|toml|db)$/i.test(path) ? file(path) : folder(path))))
-      return 'profile'
+    for (const path of new Set(markers))
+      if (yield /\.(?:json|yaml|toml|db)$/i.test(path) ? files([path]) : folder(path)) return 'profile'
     return null
   }
-  return new Map(clients.map((c) => [c.id, evidence(c)]))
+  const result = new Map()
+  for (const c of clients) result.set(c.id, yield* evidence(c))
+  return result
+}
+export function discoverClients(home, clients, platform) {
+  const scan = probes(home, clients, platform)
+  let step = scan.next()
+  while (!step.done) step = scan.next(probeSync(step.value))
+  return step.value
+}
+export async function discoverClientsAsync(home, clients, platform) {
+  const scan = probes(home, clients, platform)
+  let step = scan.next()
+  while (!step.done) step = scan.next(await probeAsync(step.value))
+  return step.value
 }

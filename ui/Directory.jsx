@@ -22,7 +22,10 @@ export function Directory({ api, Logo, add }) {
       .then(({ items }) =>
         put(
           items.sort(
-            (a, b) => Number(b.detected) - Number(a.detected) || Number(b.native) - Number(a.native),
+            (a, b) =>
+              Number(b.present) - Number(a.present) ||
+              Number(b.detected) - Number(a.detected) ||
+              Number(b.native) - Number(a.native),
           ),
         ),
       )
@@ -108,7 +111,7 @@ export function Directory({ api, Logo, add }) {
                 <Logo id={c.id} size={28} />
                 <div>
                   <b>{c.name}</b>
-                  {c.detected && <small className="found">已检测到</small>}
+                  {c.detected && <small className="found">{c.present ? '已检测到' : '仅发现配置'}</small>}
                   <div className="entryMeta">
                     <small className={'chip' + (c.native ? ' good' : '')}>{c.method}</small>
                     <Guide client={c} />

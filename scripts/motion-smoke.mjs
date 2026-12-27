@@ -26,7 +26,7 @@ async function workspace(reducedMotion) {
   })
   page.setDefaultTimeout(6000)
   await page.goto(api.url)
-  await page.getByRole('button', { name: '建立互联' }).waitFor()
+  await page.getByRole('button', { name: '一键互联' }).waitFor()
   await page.evaluate(() => document.fonts.ready)
   return page
 }
@@ -200,7 +200,7 @@ try {
   await checkWires(page, 2)
   await button('Claude Code').click()
   await checkWires(page, 1)
-  assert.ok(await button('建立互联').isDisabled())
+  assert.ok(await button('一键互联').isDisabled())
   await button('Claude Code').click()
   await checkWires(page, 2)
   const agent = page.locator('.agent').filter({ hasText: 'Antigravity' })
@@ -215,7 +215,7 @@ try {
   assert.equal(await toggle.isChecked(), !checked)
   await toggle.click()
   await page.getByRole('textbox', { name: '指定目录' }).fill(home)
-  await press(page, button('建立互联'))
+  await press(page, button('一键互联'))
   await page.getByRole('dialog').waitFor()
   await page.keyboard.press('Escape')
   await button('关闭动效').click()

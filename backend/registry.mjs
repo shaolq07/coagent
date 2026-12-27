@@ -5,7 +5,7 @@ import { catalog } from './catalog.mjs'
 import { openCodeConfig } from './opencode.mjs'
 import { cursorConfig } from './cursor.mjs'
 import * as hooks from './connectors.mjs'
-import { discoverClients } from './discovery.mjs'
+import { discoverClients, discoverClientsAsync } from './discovery.mjs'
 
 const native = {
   cursor: {
@@ -27,10 +27,77 @@ const native = {
 }
 const listed = [...Object.values(native), ...catalog]
 const defaults = standard.map((id) => ({ id, name: names[id] }))
+const presets = [...defaults, ...listed]
 const hiddenKey = (id) => 'hide-client:' + id
+const discoveryKey = (id) => 'discovery:' + id
 
 export function discover(home) {
-  return discoverClients(home, [...defaults, ...listed])
+  return discoverClients(home, presets)
+}
+export function discoverAsync(home) {
+  return discoverClientsAsync(home, presets)
+}
+export function present(kind) {
+  return kind === 'cli' || kind === 'desktop' || kind === 'extension'
+}
+
+// Only persist presence transitions, never install locations. A missing row
+// means first launch (or upgrade), so existing installs form a quiet baseline.
+const absent = 0,
+  seen = 1,
+  pending = 2,
+  skipped = 3
+export function observeDiscovery(store, evidence) {
+  const previous = new Map(
+    store.all("SELECT key,value FROM preferences WHERE key GLOB 'discovery:*'").map((r) => [r.key, r.value]),
+  )
+  const changes = []
+  const added = []
+  let members
+  for (const { id } of presets) {
+    const key = discoveryKey(id)
+    const before = previous.get(key)
+    let after = absent
+    if (present(evidence.get(id))) {
+      after = before === skipped ? skipped : before === absent || before === pending ? pending : seen
+      if (after === pending) {
+        members ??= new Set(store.groups().flatMap((g) => g.members))
+        if (members.has(id) || store.one('SELECT 1 FROM preferences WHERE key=?', hiddenKey(id))) after = seen
+        else if (before === absent) added.push(id)
+      }
+    }
+    if (after !== before) changes.push([key, after])
+  }
+  if (changes.length)
+    store.tx(() => {
+      for (const [key, value] of changes)
+        store.run('INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)', key, value)
+    })
+  return added
+}
+export function discoveryStatus(store, clients, groups) {
+  const keys = new Map(
+    store.all("SELECT key,value FROM preferences WHERE key GLOB 'discovery:*'").map((r) => [r.key, r.value]),
+  )
+  const newIds = [],
+    skippedIds = []
+  for (const c of clients) {
+    if (!c.present || groups.some((g) => g.members.includes(c.id))) continue
+    const value = keys.get(discoveryKey(c.id))
+    if (value === pending) newIds.push(c.id)
+    if (value === skipped) skippedIds.push(c.id)
+  }
+  return { newIds, skippedIds }
+}
+export function dismissDiscovery(store, ids, skip = false) {
+  for (const id of ids)
+    store.run(
+      'UPDATE preferences SET value=? WHERE key=? AND value IN (?,?)',
+      skip ? skipped : seen,
+      discoveryKey(id),
+      pending,
+      skipped,
+    )
 }
 export function installed(store, discovery) {
   const saved = [
@@ -60,11 +127,7 @@ export function installed(store, discovery) {
   )
   return [...saved, ...candidates.slice(0, 32 - saved.length).map((c) => ({ ...c, discovered: true }))]
 }
-export function directoryList(store, home, discovery) {
-  // Opening the catalog is also a refresh. Keep the service's in-memory
-  // snapshot in sync so that newly added presets retain their evidence.
-  const evidence = discover(home)
-  if (discovery) for (const [id, kind] of evidence) discovery.set(id, kind)
+export function directoryList(store, home, evidence = discover(home)) {
   const ids = installed(store).map((c) => c.id)
   const visible = new Set(
     installed(store, evidence)
@@ -79,6 +142,7 @@ export function directoryList(store, home, discovery) {
       discovered: visible.has(c.id),
       detected: !!evidence.get(c.id),
       detection: evidence.get(c.id),
+      present: present(evidence.get(c.id)),
     }))
 }
 export function register(store, p) {
@@ -95,7 +159,10 @@ export function register(store, p) {
   check(!list.some(same) && !list.some((c) => c.id === item.id), '该客户端已添加')
   check(p.id || !listed.some(same), '已有同名预设，请从目录中选择')
   store.run('INSERT INTO clients(id,name) VALUES(?,?)', item.id, item.name)
-  if (p.id) store.run('DELETE FROM preferences WHERE key=?', hiddenKey(item.id))
+  if (p.id) {
+    store.run('DELETE FROM preferences WHERE key=?', hiddenKey(item.id))
+    dismissDiscovery(store, [item.id])
+  }
   return { id: item.id, name: item.name }
 }
 export function unregister(store, id) {
@@ -103,8 +170,10 @@ export function unregister(store, id) {
   check(!store.groups().some((g) => g.members.includes(id)), '请先将该客户端移出互联组')
   store.run('DELETE FROM contact WHERE agent=?', id)
   store.run('DELETE FROM clients WHERE id=?', id)
-  if (listed.some((c) => c.id === id))
+  if (listed.some((c) => c.id === id)) {
     store.run('INSERT OR REPLACE INTO preferences(key,value) VALUES(?,1)', hiddenKey(id))
+    dismissDiscovery(store, [id])
+  }
   return {}
 }
 export function config(action, id, home, command) {

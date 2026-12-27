@@ -286,6 +286,17 @@ nav a,
   position: relative;
   z-index: 1;
 }
+.setupLink {
+  display: inline-block;
+  margin-bottom: 16px;
+  color: var(--accent);
+  font-size: clamp(14px, 1.1vw, 16px);
+  font-weight: 500;
+  text-underline-offset: 4px;
+}
+.setupLink:hover {
+  text-decoration: underline;
+}
 
 h1,
 h2 {

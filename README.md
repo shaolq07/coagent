@@ -1,16 +1,18 @@
 # CoAgent
 
-**v0.5.2 · 跨 Agent 无缝接续**
+**v0.5.3 · 跨 Agent 无缝接续**
 
 在 Codex 里定好方案，打开同一项目的 Claude Code，输入 **「继续」**。CoAgent 从本机已同步的对话中选出相关摘录，让另一位 Agent 知道你们做了什么决定、为什么这样选，以及下一步要做什么。
 
+首次启动时，CoAgent 会自动检测并预选已安装的 Agent。核对成员、选好项目目录，点 **一键互联** 即可完成默认配置。以后安装新 Agent 时，CoAgent 会提醒你，由你决定是否加入。
+
 [官网](https://shaolq07.github.io/coagent/) · [已发布版本与校验文件](https://github.com/shaolq07/coagent/releases) · [English](#english) · [MIT](LICENSE)
 
-**[公开下载 v0.5.2](https://github.com/shaolq07/coagent/releases/tag/v0.5.2)** · [Windows x64](https://github.com/shaolq07/coagent/releases/download/v0.5.2/CoAgent-0.5.2-win-x64.zip) · [Mac 预览版（Apple 芯片）](https://github.com/shaolq07/coagent/releases/download/v0.5.2/CoAgent-0.5.2-macos-arm64.zip) · [Mac 预览版（Intel）](https://github.com/shaolq07/coagent/releases/download/v0.5.2/CoAgent-0.5.2-macos-x64.zip)
+**[公开下载 v0.5.3](https://github.com/shaolq07/coagent/releases/tag/v0.5.3)** · [Windows x64](https://github.com/shaolq07/coagent/releases/download/v0.5.3/CoAgent-0.5.3-win-x64.zip) · [Mac 预览版（Apple 芯片）](https://github.com/shaolq07/coagent/releases/download/v0.5.3/CoAgent-0.5.3-macos-arm64.zip) · [Mac 预览版（Intel）](https://github.com/shaolq07/coagent/releases/download/v0.5.3/CoAgent-0.5.3-macos-x64.zip)
 
 **从旧版升级前请先[备份数据](#从旧版升级)。** 从 v0.4.0 以前的版本升级时，首次启动会加密原数据库中的受保护字段，迁移后无法再用这些旧版读取。
 
-![CoAgent 互联组编辑器，预览勾选 Codex 和 Claude Code 的效果](docs/network.png)
+![CoAgent 自动勾选 Codex、Claude Code、Antigravity 和 DeepSeek Harness，选好项目目录即可一键互联](docs/network.png)
 
 ![CoAgent 深色主题与互联图](docs/night.png)
 
@@ -18,16 +20,18 @@
 
 ## 第一次使用
 
-两个平台的下载包均含 Node.js。请自行安装并登录想连接的 Agent。核对来源和 [SHA-256](https://github.com/shaolq07/coagent/releases/download/v0.5.2/SHA256SUMS.txt) 后，将整个 CoAgent 文件夹解压到固定的个人目录。程序尚未签名，系统可能阻止运行，请遵守设备安全策略。
+两个平台的下载包均含 Node.js。请自行安装并登录想连接的 Agent。核对来源和 [SHA-256](https://github.com/shaolq07/coagent/releases/download/v0.5.3/SHA256SUMS.txt) 后，将整个 CoAgent 文件夹解压到固定的个人目录。程序尚未签名，系统可能阻止运行，请遵守设备安全策略。
 
 | 平台 | 启动方式 |
 | --- | --- |
 | Windows x64 | 双击 `CoAgent.exe`，用 Edge 或默认浏览器打开。请保留同目录的运行环境、后端和界面文件。中文及空格可以使用，启动与数据路径应避免美元符、百分号、叹号和反引号。 |
 | macOS 13.5 及以上 | Apple 芯片选 `arm64`，Intel 选 `x64`。双击 `CoAgent.command`，在默认浏览器使用，保持终端窗口打开。按 Control+C 停止服务。没有 Windows 托盘功能。两个架构均未经过 Developer ID 签名、公证或 Mac 实机测试。 |
 
-1. 在 **Agent 互联** 选择成员。首次恰好检测到两款时会预选，更多时可逐个选或点 **选中已检测项**。新装软件后点 **重新检测**。未识别的可以通过 **添加 Agent** 选择预设。
+1. 在 **Agent 互联** 核对预选的成员，保留至少两款想互联的客户端。只有配置痕迹的成员不会默认勾选。检测和预选不会改动客户端或共享对话。
 2. 新组默认用 **指定目录**，选择一个不含敏感资料的项目。**持续同步** 和 **自动加载上下文** 默认开启。**导入已有记忆** 默认关闭。资料可能随提问发送给模型服务。旧组沿用原有设置。
-3. 点击 **建立互联**，核对即将修改的文件并保存。按 **连接检查** 的提示完成首次授权并重启客户端。例如，Codex 可在 `/hooks` 或对应设置里审核 CoAgent 的钩子。更新命令或移动软件后可能需要重新审核。
+3. 可先点 **查看配置** 预览改动。默认设置下，点击 **一键互联** 会直接写入配置。手动勾选未检测到的成员、导入历史、扩大共享范围或遇到配置警告时，需再核对并确认。按 **连接检查** 的提示完成首次授权并重启客户端。例如，Codex 可在 `/hooks` 或对应设置里审核 CoAgent 的钩子。更新命令或移动软件后可能需要重新审核。
+
+**后来安装了新 Agent？** CoAgent 运行时会自动检测。看到 **新发现** 后，点击 **勾选新成员**，核对后点 **保存更改** 才会加入当前互联组。也可以选 **暂不加入**。没看到提示时，点 **重新检测** 或从 **添加 Agent** 里选择预设。
 
 ## 试一次跨 Agent 接续
 
@@ -43,7 +47,7 @@
 
 自动接续优先保留最近一段实质对话的问答，按问题关键词从当前项目的近期记录补充线索，并尽量保留置顶内容、决定和下一步。匹配在本机完成。自动接续的记忆块上限为 8,000 字符，指定对话为 16,000 字符，均包含来源等说明。长消息会截取，无法恢复原客户端完整会话、工具运行状态或未保存的文件。
 
-检测查找本机命令、常见安装目录、编辑器扩展和配置痕迹。自定义路径可能漏检，卸载后保留的配置也可能被识别。只检测或预选不会接入客户端，保存后才会配置所选成员。登录、版本和授权仍需在对应客户端确认。
+检测会查找本机命令、常见安装目录、编辑器扩展和配置痕迹。自定义路径可能漏检，卸载后保留的配置也可能被识别。登录状态、版本和授权仍需在对应客户端确认。
 
 初次导入可能需要时间。**共享记忆** 支持按内容、来源和项目搜索，可以置顶、添加或删除记录。置顶影响自动加载顺序。移除一条记录不会删除源客户端的原始对话。
 
@@ -85,15 +89,16 @@ Windows 用户请在托盘菜单选择 **退出并停止服务**，再从新版�
 
 1. 退出旧版托盘服务，关闭会启动旧钩子或 MCP 服务的客户端。需要保留回退副本时，在所有进程退出后备份整个本机数据目录（默认 `~/.coagent/`）。旧库和旧备份可能包含明文，请妥善保管。
 2. 使用原系统账户启动新版。首次打开会自动加密旧库中的受保护字段。**v0.4.0 以前的版本无法读取加密后的数据库**，请勿交替运行两个版本。若提示清理未完成，请退出占用数据库的进程后重启新版。密钥或校验出错时，请保留原文件并检查系统账户及钥匙串。
-3. **已有组保留原来的共享范围和开关**，包括已经开启的历史导入、自动加载和全局共享。逐组核对设置并点击 **重新配置** 或 **保存更改**。检查开机启动和手动配置的 MCP 路径。手动添加的 MCP 服务仍会保留，若 Zed 或 goose 已有名为 `coagent` 的服务，请先核实用途并处理重名。
+3. **已有组保留原来的成员、共享范围和开关**，包括已经开启的历史导入、自动加载和全局共享。逐组核对设置。若提示缺少配置，可点 **一键修复**。更换安装路径后，可点 **重新配置** 更新路径。需在客户端审核的钩子、插件和其他授权仍由你确认。
+4. 检查开机启动和手动配置的 MCP 路径。手动添加的 MCP 服务仍会保留，若 Zed 或 goose 已有名为 `coagent` 的服务，请先核实用途并处理重名。
 
 新版按原始目录区分子项目。拆分项目后，旧版本中缺少原始工作目录且归属不明的记录仅在本地保留，重新扫描可恢复仍有原始日志的内容。
 
 ## 批量添加 Agent
 
-打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。按需设置同步和自动加载，点击 **建立互联** 或 **保存更改**，核对文件后点击 **确认并保存**，CoAgent 才会写入客户端配置。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
+打开 **Agent 互联 → 添加 Agent**，可一次勾选多个客户端，点击 **添加所选**。目录优先显示本机检测到的工具。添加只会登记成员并在草稿中勾选它们。核对成员、共享目录和同步设置，按页面提示建立互联或 **保存更改**。如需确认，请先核对待修改的文件。按 **连接检查** 的提示完成首次授权，重启客户端并新建会话。
 
-v0.5.2 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
+v0.5.3 内置 22 个预设。下表说明在原客户端里工作时的记忆能力，协作台的直接回复条件另见接入指南。
 
 | 接入方式 | 客户端 | 记忆如何交接 |
 | --- | --- | --- |
@@ -189,19 +194,25 @@ npm run build:site
 npm run test:site
 ```
 
-- 在 `release/` 查看 `CoAgent-0.5.2-win-x64.zip`、`CoAgent-0.5.2-macos-arm64.zip` 和 `CoAgent-0.5.2-macos-x64.zip`。校验文件在 `release/v0.5.2/SHA256SUMS.txt`，各包内有入门说明 `START-HERE.txt`。可另用 `npm run test:first-run` 在临时目录验证 Windows 包首次运行。
-- 打开 `release/v0.5.2/site/index.html` 预览页面。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的三个包，执行 `npm run build:site` 和 `npm run test:site`。
-- 静态站点归档为 `release/CoAgent-site-0.5.2.zip`。预览时请保留 `index.html`、`assets/`、`downloads/` 和其他资源的相对位置。签名或更换任何可执行文件后，请重新打包、生成校验文件并构建网页。
+- 在 `release/` 查看 `CoAgent-0.5.3-win-x64.zip`、`CoAgent-0.5.3-macos-arm64.zip` 和 `CoAgent-0.5.3-macos-x64.zip`。校验文件在 `release/v0.5.3/SHA256SUMS.txt`，各包内有入门说明 `START-HERE.txt`。可另用 `npm run test:first-run` 在临时目录验证 Windows 包首次运行。
+- 打开 `release/v0.5.3/site/index.html` 预览页面。网页源模板在 `site/`。仅调整网页时，保留同版本已生成的三个包，执行 `npm run build:site` 和 `npm run test:site`。
+- 静态站点归档为 `release/CoAgent-site-0.5.3.zip`。预览时请保留 `index.html`、`assets/`、`downloads/` 和其他资源的相对位置。签名或更换任何可执行文件后，请重新打包、生成校验文件并构建网页。
 
 GitHub Pages 另有 `CoAgent website` 工作流。发布前请确认工作流所用的归档文件和校验值与 `package.json` 版本一致。日常推送不会自动更新官网。
 
 ## English
 
-**Pick up a conversation in another agent.** Agree on a plan in Codex, open a fresh Claude Code session in the same project and type “continue.” CoAgent selects excerpts from synced conversations on your computer. [Try the interactive demo](https://shaolq07.github.io/coagent/#demo) or [download v0.5.2](https://github.com/shaolq07/coagent/releases/tag/v0.5.2) for Windows x64 or macOS (preview). **Back up your data before upgrading.** Versions before v0.4.0 cannot read the encrypted database.
+**Pick up a conversation in another agent.** Agree on a plan in Codex, open a fresh Claude Code session in the same project and type “continue.” CoAgent selects excerpts from synced conversations on your computer. [Try the interactive demo](https://shaolq07.github.io/coagent/#demo) or [download v0.5.3](https://github.com/shaolq07/coagent/releases/tag/v0.5.3) for Windows x64 or macOS (preview). **Back up your data before upgrading.** Versions before v0.4.0 cannot read the encrypted database.
 
 Extract the entire folder and keep it in a fixed location. The bundles include Node.js and are unsigned. Check the source and SHA-256 before opening them. On Windows x64, run `CoAgent.exe`. On macOS 13.5 or later, choose `arm64` for Apple silicon or `x64` for Intel, open `CoAgent.command` and keep Terminal open while using the browser interface. Control+C stops the service. Neither Mac build has been signed with Developer ID, notarized or tested on Mac hardware.
 
-Install and sign in to your own clients first. The interface is in Simplified Chinese. Detection alone makes no changes to clients. Confirm the detected pair or select members manually. New groups default to **指定目录** (specific folders) with live sync and automatic context loading on, and history import off. Choose a non-sensitive test folder, review the proposed files and save. Approve the integration and open a new session in a supported client in the same project. Say “continue” to pick up the previous discussion.
+Install and sign in to at least two clients first. The interface is in Simplified Chinese. On first launch, **Agent 互联** detects and preselects installed agents. Configuration files alone do not trigger preselection. Detection leaves your clients unchanged and shares no conversations.
+
+Review your agents and choose a non-sensitive test folder under **指定目录** (specific folders). New groups sync new conversations and load context automatically by default. History import is off. Use **查看配置** to preview changes or click **一键互联** to apply the defaults. Some changes require confirmation. Approve the integration and restart clients if prompted. In the same project, open a new session in a supported client and say “continue” to pick up the previous discussion.
+
+CoAgent checks for newly installed clients while it runs. When **新发现** appears, choose **勾选新成员** to select the new agents, then **保存更改** to add them to the group. Choose **暂不加入** to skip. If a client is missing, click **重新检测** to scan again or **添加 Agent** to find its preset.
+
+Existing groups keep their members and sharing settings. If CoAgent detects missing configuration, use **一键修复** to restore it. You still need to approve any trust or permission requests in the client.
 
 To choose a thread, open **协作台**, select the target agent and project, and enable **本次附带同组记忆**. Pick one of the 30 most recent conversations. Preview and send it, or select **下次在原客户端接续** for a different supported agent with automatic loading enabled. This one-time selection expires after 24 hours. Automatic context is capped at 8,000 characters and selected conversations at 16,000, including source metadata. Excerpts cannot restore the entire original session or its tool state.
 

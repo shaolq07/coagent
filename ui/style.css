@@ -334,6 +334,34 @@ main {
 .title p {
   margin-top: 5px;
 }
+.connectionGuide,
+.connectionNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: var(--gap);
+  overflow-wrap: anywhere;
+}
+.connectionGuide {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: -12px;
+  margin-bottom: 12px;
+}
+.connectionNotice {
+  padding: 12px 0;
+  border-block: 1px solid var(--rule);
+}
+.connectionGuide > span,
+.connectionNotice > div {
+  flex: 1 1 290px;
+  min-width: 0;
+}
+.connectionNotice p {
+  color: var(--muted);
+  font-size: 13px;
+}
 .panel {
   border: 1px solid var(--border);
   border-radius: 10px;

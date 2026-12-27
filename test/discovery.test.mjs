@@ -113,8 +113,8 @@ test('the active profile honors redirected folders, quoted PATH entries and per-
   })
 })
 
-test('all 22 presets can be recognized from local installation evidence without executing a launcher', (t) => {
-  const { home } = fixture(t)
+test('all 22 presets can be recognized and configured without executing a launcher', async (t) => {
+  const { home, start, root } = fixture(t)
   const cli = {
     codex: 'AppData/Local/Programs/OpenAI/Codex/bin/codex.exe',
     claude: '.local/bin/claude.exe',
@@ -149,6 +149,37 @@ test('all 22 presets can be recognized from local installation evidence without 
   for (const [kind, items] of Object.entries({ cli, desktop, extension, profile }))
     for (const id of Object.keys(items)) expected[id] = kind
   assert.deepEqual(detected(home), expected)
+  // Turn the last three configuration-only remnants into installations.
+  for (const [id, file] of Object.entries(profile)) {
+    rmSync(join(home, file))
+    write(home, '.local/bin/' + id + '.exe', 'invalid launcher')
+  }
+  const project = join(root, 'project')
+  mkdirSync(project)
+  const app = start()
+  const before = app.state()
+  assert.equal(before.clients.length, 22)
+  assert.ok(before.clients.every((c) => c.present && !c.invalid))
+  const members = before.clients.map((c) => c.id)
+  const { group, warnings } = await app.api('quickConnect', {
+    name: '默认互联组',
+    members,
+    scope: 'custom',
+    roots: [project],
+    live: true,
+    inject: true,
+    history: false,
+  })
+  assert.deepEqual(warnings, [])
+  assert.deepEqual(group.members, members)
+  assert.deepEqual(
+    app
+      .state()
+      .clients.filter((c) => !c.installed)
+      .map((c) => c.name),
+    [],
+  )
+  assert.deepEqual(app.api('remove', group).warnings, [])
 })
 
 test(

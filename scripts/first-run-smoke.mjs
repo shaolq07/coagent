@@ -145,6 +145,172 @@ const fresh = (state) => {
   assert.equal(state.total, 0)
   assert.ok(state.clients.every((c) => !c.active && !c.installed))
 }
+const member = (page, name) => page.getByRole('checkbox', { name, exact: true })
+async function checkSelection(page, names) {
+  for (const name of names)
+    await page
+      .getByRole('checkbox', { name, exact: true, checked: true })
+      .waitFor({ state: 'attached', timeout: 5000 })
+  assert.equal(await page.getByRole('checkbox', { checked: true }).count(), names.length)
+}
+
+async function checkDiscovery() {
+  const single = environment('只有一款')
+  write(join(single.HOME, '.local/bin/codex.exe'))
+  write(join(single.HOME, '.kimi-code/config.toml'), '# old configuration\n')
+  await desktop(single, async (api, page) => {
+    const state = await api('state')
+    fresh(state)
+    const profile = state.clients.find((c) => c.id === 'kimi')
+    assert.equal(profile.detection, 'profile')
+    assert.equal(profile.present, false)
+    await checkSelection(page, ['Codex'])
+    assert.ok(!(await member(page, profile.name).isChecked()))
+    await page.getByLabel('指定目录', { exact: true }).fill(create(join(single.HOME, '项目')))
+    assert.ok(await page.getByRole('button', { name: '一键互联', exact: true }).isDisabled())
+    assert.ok(!existsSync(join(single.HOME, '.codex/hooks.json')))
+  })
+  console.log('PASS one installed client preselected, old settings alone cannot enable a connection')
+
+  const multi = environment('多款工具')
+  const home = multi.HOME
+  const profile = join(home, '.kimi-code/config.toml')
+  const original = '# keep existing settings\n'
+  const folder = create(join(home, '项目'))
+  write(profile, original)
+  for (const id of recipients) write(join(home, '.local/bin', id + '.exe'))
+  write(join(multi.LOCALAPPDATA, 'Programs/cursor/Cursor.exe'))
+  write(join(home, '.vscode/extensions/saoudrizwan.claude-dev-1.2.3/package.json'), '{}')
+  const assertNoOtherWrites = () => {
+    assert.equal(readFileSync(profile, 'utf8'), original)
+    for (const path of [
+      '.cursor/hooks.json',
+      '.cline/plugins/coagent.js',
+      '.config/opencode/plugins/coagent.js',
+    ])
+      assert.ok(!existsSync(join(home, path)), 'Unexpected configuration change to ' + path)
+  }
+  let saved
+  await desktop(multi, async (api, page) => {
+    const state = await api('state')
+    fresh(state)
+    assert.deepEqual(
+      state.clients
+        .filter((c) => c.present)
+        .map((c) => c.id)
+        .sort(),
+      ['claude', 'cline', 'codex', 'cursor'],
+    )
+    await checkSelection(page, ['Codex', 'Claude Code', 'Cursor', 'Cline'])
+    await member(page, 'Cursor').uncheck()
+    await member(page, 'Cline').uncheck()
+    await page.getByLabel('指定目录', { exact: true }).fill(folder)
+    await checkSelection(page, ['Codex', 'Claude Code'])
+    fresh(await api('state'))
+    assert.ok(!existsSync(join(home, '.codex/hooks.json')))
+    assert.ok(!existsSync(join(home, '.claude/settings.json')))
+    assertNoOtherWrites()
+    await page.getByRole('button', { name: '一键互联', exact: true }).click()
+    await page.getByRole('button', { name: '去协作台', exact: true }).waitFor()
+    const result = await api('state')
+    assert.equal(result.groups.length, 1)
+    saved = result.groups[0]
+    assert.deepEqual([...saved.members].sort(), [...recipients].sort())
+    assert.equal(saved.scope, 'custom')
+    assert.deepEqual(saved.roots, [realpathSync.native(folder).toLowerCase()])
+    assert.equal(saved.history, false)
+    assert.ok(recipients.every((id) => result.clients.some((c) => c.id === id && c.installed && c.active)))
+    assertNoOtherWrites()
+  })
+  console.log('PASS CLI, desktop and extension default selection, one click saves only the chosen members')
+
+  await desktop(multi, async (api, page) => {
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await checkSelection(page, ['Codex', 'Claude Code'])
+    assert.deepEqual((await api('state')).groups, [saved])
+    // Exercise discovery in the released desktop, with no explicit scan,
+    // manual refresh or restart. One client previously had only a profile.
+    write(join(home, '.local/bin/kimi.exe'))
+    write(join(multi.LOCALAPPDATA, 'Programs/OpenCode/OpenCode.exe'))
+    await button('勾选新成员').waitFor({ timeout: 30000 })
+    await page
+      .getByText(/新发现/)
+      .first()
+      .waitFor()
+    const found = await api('state')
+    assert.deepEqual([...found.newIds].sort(), ['kimi', 'opencode'])
+    assert.deepEqual(found.groups, [saved])
+    await checkSelection(page, ['Codex', 'Claude Code'])
+    assertNoOtherWrites()
+    await button('勾选新成员').click()
+    await checkSelection(page, ['Codex', 'Claude Code', 'Kimi Code CLI', 'OpenCode'])
+    assert.deepEqual((await api('state')).groups, [saved])
+    assertNoOtherWrites()
+  })
+  console.log('PASS restart preserves choices, new installations are discovered and join only the draft')
+
+  const hooks = join(home, '.codex/hooks.json')
+  const settings = join(home, '.claude/settings.json')
+  const codexBefore = readFileSync(hooks)
+  const claudeBefore = readFileSync(settings)
+  const checkSaved = (state) => {
+    assert.deepEqual(state.groups, [saved])
+    assert.ok(state.clients.some((c) => c.id === 'claude' && c.active && c.installed))
+    assert.deepEqual(readFileSync(settings), claudeBefore)
+    assertNoOtherWrites()
+  }
+  await desktop(multi, async (api, page) => {
+    await checkSelection(page, ['Codex', 'Claude Code'])
+    const pending = await api('state')
+    assert.deepEqual([...pending.newIds].sort(), ['kimi', 'opencode'])
+    assert.equal(pending.clients.find((c) => c.id === 'claude').detection, 'cli')
+    assert.equal(pending.clients.find((c) => c.id === 'opencode').detection, 'desktop')
+    const dismiss = page.getByRole('button', { name: '暂不加入', exact: true })
+    await dismiss.click()
+    await dismiss.waitFor({ state: 'hidden' })
+    const dismissed = await api('state')
+    assert.deepEqual(dismissed.newIds, [])
+    checkSaved(dismissed)
+    assert.deepEqual(readFileSync(hooks), codexBefore)
+  })
+
+  // Change installation evidence for both a member and a dismissed client.
+  // Neither the saved membership nor the dismissal should change.
+  rmSync(join(home, '.local/bin/claude.exe'))
+  write(join(home, '.vscode/extensions/anthropic.claude-code-1.2.3/package.json'), '{}')
+  rmSync(join(multi.LOCALAPPDATA, 'Programs/OpenCode/OpenCode.exe'))
+  write(join(home, '.local/bin/opencode.exe'))
+  await desktop(multi, async (api, page) => {
+    const state = await api('state')
+    assert.equal(state.clients.find((c) => c.id === 'claude').detection, 'extension')
+    assert.equal(state.clients.find((c) => c.id === 'opencode').detection, 'cli')
+    assert.deepEqual(state.newIds, [])
+    assert.equal(await page.getByRole('button', { name: '勾选新成员' }).count(), 0)
+    await checkSelection(page, ['Codex', 'Claude Code'])
+    checkSaved(state)
+    assert.deepEqual(readFileSync(hooks), codexBefore)
+  })
+  console.log('PASS dismissal survives restart and desktop-to-CLI changes without altering the group')
+
+  // Remove just the disposable profile's hook file, not its launcher.
+  rmSync(hooks)
+  await desktop(multi, async (api, page) => {
+    const repair = page.getByRole('button', { name: '一键修复', exact: true })
+    await repair.waitFor()
+    const before = await api('state')
+    checkSaved(before)
+    assert.ok(before.clients.some((c) => c.id === 'codex' && c.present && c.active && !c.installed))
+    assert.ok(!existsSync(hooks))
+    await repair.click()
+    await repair.waitFor({ state: 'hidden' })
+    const after = await api('state')
+    checkSaved(after)
+    assert.ok(after.clients.some((c) => c.id === 'codex' && c.present && c.active && c.installed))
+    assert.deepEqual(after.newIds, [])
+    assert.deepEqual(readFileSync(hooks), codexBefore)
+  })
+  console.log('PASS one-click repair restores Codex hooks without changing Claude or any other client')
+}
 let browser
 try {
   cpSync(src, cwd, { recursive: true })
@@ -168,6 +334,7 @@ try {
   )
 
   if (!baseline) {
+    await checkDiscovery()
     const pair = environment('两款工具')
     write(join(pair.APPDATA, 'npm/gemini.cmd'))
     write(join(pair.LOCALAPPDATA, 'Programs/cursor/Cursor.exe'))
@@ -182,11 +349,12 @@ try {
       await button('选中已检测项').click()
       assert.equal(await page.getByRole('checkbox', { checked: true }).count(), 2)
       assert.equal(await page.getByLabel('共享范围').inputValue(), 'custom')
-      assert(await button('建立互联').isDisabled())
+      assert(await button('一键互联').isDisabled())
       await page.getByRole('textbox', { name: '指定目录' }).fill(create(join(pair.HOME, '测试项目')))
-      await button('建立互联').click()
+      await button('查看配置').click()
       await button('确认并保存').waitFor()
       await page.keyboard.press('Escape')
+      fresh(await api('state'))
       assert(!existsSync(join(pair.HOME, '.gemini/settings.json')))
       assert(!existsSync(join(pair.HOME, '.cursor/hooks.json')))
     })
